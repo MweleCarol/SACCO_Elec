@@ -1,19 +1,17 @@
 "use client";
 
 import Link from "next/link";
-import { Award, Printer } from "lucide-react";
-import type { Result } from "@/types/api";
+import { Printer } from "lucide-react";
 import { useElection } from "@/hooks/useElections";
 import { usePositions } from "@/hooks/useCandidacy";
 import { useResults, useTurnout } from "@/hooks/useResults";
 import { formatDateTime } from "@/lib/electionStatus";
 import { getApiErrorMessage, getApiStatus } from "@/services/api/errors";
 import { Topbar } from "@/components/layout/Topbar";
-import { CandidateAvatar } from "@/components/voter/CandidateAvatar";
+import { PositionResults } from "@/components/results/PositionResults";
 import { ErrorPanel, LoadingCards } from "@/components/ui/LoadState";
 
-const votes = (n: number) => `${n.toLocaleString("en-KE")} vote${n === 1 ? "" : "s"}`;
-const pct = (part: number, whole: number) => (whole > 0 ? Math.round((part / whole) * 1000) / 10 : 0);
+
 
 // The official results of one election, for members. Shown only after
 // publication. Each position lists every candidate with votes and share; the
@@ -55,7 +53,6 @@ export function MemberResultsDetail({ electionId }: { electionId: string }) {
   }
 
   const e = election.data;
-  // Positions in ballot order; any result whose position is missing goes last.
   const order = new Map((positions.data ?? []).map((p) => [p.id, p.order]));
   const groups = new Map<string, { name: string; rows: Result[] }>();
   for (const r of results.data) {
@@ -111,9 +108,9 @@ export function MemberResultsDetail({ electionId }: { electionId: string }) {
           )}
         </section>
 
-        {sortedGroups.length === 0 && (
+        <PositionResults results={results.data} positions={positions.data ?? []} />
           <p className="text-sm text-[var(--sevs-text-muted)]">No results were recorded for this election.</p>
-        )}
+
 
         {sortedGroups.map(([positionId, { name, rows }]) => {
           const total = rows.reduce((sum, r) => sum + r.voteCount, 0);

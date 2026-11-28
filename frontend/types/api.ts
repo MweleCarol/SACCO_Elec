@@ -179,7 +179,16 @@ export interface Participation {
 export type ApprovalPayload =
   | { reason: string } // cancellation
   | { startDate: string; endDate: string; previousStartDate?: string; previousEndDate?: string } // reschedule
+  | { talliedAt: string; summary: PublicationSummaryRow[] } // result publication
   | null;
+
+// What approvers are approving when results are to be published.
+export interface PublicationSummaryRow {
+  position: string;
+  totalVotes: number;
+  elected: string[]; // "Name (votes)"
+  tied: string[]; // tied for the last seat: nobody tied is elected
+}
 
 export interface ApprovalRequest {
   id: string;
@@ -222,7 +231,12 @@ export interface Result {
   candidateName: string;
   voteCount: number;
   isWinner: boolean;
+  // Tied for the last seat: nobody tied is declared elected; officials
+  // resolve it under the SACCO's by-laws.
+  tiedForSeat: boolean;
+  seats: number;
   status: ResultStatus;
+  computedAt: string; // when the votes were counted
   publishedAt: string | null;
 }
 

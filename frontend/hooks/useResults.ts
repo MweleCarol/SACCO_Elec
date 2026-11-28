@@ -1,6 +1,6 @@
 "use client";
 
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as resultsService from "@/services/results.service";
 
 export function useResults(electionId: string, enabled = true) {
@@ -12,12 +12,14 @@ export function useResults(electionId: string, enabled = true) {
   });
 }
 
-export function useTurnout(electionId: string, enabled = true) {
+// While voting is open (staff only), turnout refreshes every 30 seconds.
+export function useTurnout(electionId: string, enabled = true, live = false) {
   return useQuery({
     queryKey: ["turnout", electionId],
     queryFn: () => resultsService.getTurnout(electionId),
     enabled,
-    staleTime: 5 * 60_000,
+    staleTime: live ? 0 : 5 * 60_000,
+    refetchInterval: live ? 30_000 : false,
   });
 }
 
@@ -30,8 +32,23 @@ export function useResultsFor(electionIds: string[]) {
       staleTime: 5 * 60_000,
     })),
   });
-  const byElection = new Map(
-    electionIds.map((id, i) => [id, results[i]?.data]),
-  );
+  const byElection = new Map(electionIds.map((id, i) => [id, results[i]?.data]));
   return { byElection };
+}
+
+// Officer steps after voting: close, tally, ask for publication. Each one
+// refreshes everything it can change.
+export function useResultsActions(electionId: string) {
+  const queryClient = useQueryClient();
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ["results", electionId] });
+    queryClient.invalidateQueries({ queryKey: ["turnout", electionId] });
+    queryClient.invalidateQueries({ queryKey: ["elections"] });
+    queryClient.invalidateQueries({ queryKey: ["approval-requests"] });
+  };
+  return {
+    close: useMutation({ mutationFn: (reason?: string) => resultsService.closeVoting(electionId, reason), onSuccess: refresh }),
+    tally: useMutation({ mutationFn: () => resultsService.tallyResults(electionId), onSuccess: refresh }),
+    requestPublication: useMutation({ mutationFn: () => resultsService.requestPublication(electionId), onSuccess: refresh }),
+  };
 }
