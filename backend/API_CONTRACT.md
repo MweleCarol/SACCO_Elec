@@ -203,7 +203,9 @@ interface ApprovalRequest {
 
 interface Result {
   id: string; positionId: string; positionName: string; candidateId: string; candidateName: string;
-  voteCount: number; isWinner: boolean; status: ResultStatus; publishedAt: string | null;
+  voteCount: number; isWinner: boolean;
+  tiedForSeat: boolean; // tied for the last seat: nobody tied is elected; resolved under the SACCO's by-laws
+  seats: number; status: ResultStatus; computedAt: string; publishedAt: string | null;
 }
 
 interface Notification {
@@ -259,7 +261,7 @@ A bad row does not stop the batch; it appears in `errors`.
 | `POST /elections/:id/activate` | O | — | `ApprovalRequest` **(DAT)**. **409** unless the ballot is complete: at least one position, every position with at least one `APPROVED` candidate, and `endDate` still in the future. Checked again when the final approval executes (a candidate may have withdrawn); if it fails then, the decision returns 409 and the election stays as it was. |
 | `POST /elections/:id/reschedule` | O | `{ startDate, endDate }`. Only `APPROVED` or `SCHEDULED` (a draft's dates are edited with `PATCH`); start in the future; not the current dates (to the minute). | `ApprovalRequest` **(DAT)** with `payload { startDate, endDate, previousStartDate, previousEndDate }`. 409 if one is already pending. Once executed, members are notified of the new dates. |
 | `POST /elections/:id/cancel` | A | `{ reason }` (10–500 characters; members see it) | `ApprovalRequest` **(DAT)**. Only `DRAFT`, `APPROVED` or `SCHEDULED`: once voting is open the election is closed, never cancelled. 409 if one is already pending. Once executed: `ARCHIVED` with `cancelledAt` and `cancellationReason`; members are notified if it had been announced. |
-| `POST /elections/:id/close` | O | — | `Election` (`CLOSED`). Direct, no DAT. |
+| `POST /elections/:id/close` | O | `{ reason? }`. **Before the scheduled end a reason of 10+ characters is required** (422 on `reason`); members are told it. | `Election` (`CLOSED`). Direct, no DAT. Audited with `{ trigger, early, reason? }`. |
 
 Calling `activate`, `reschedule` or `cancel` again while a request is pending returns **the same** pending request.
 
@@ -325,10 +327,11 @@ When a request is carried out or rejected, the requester gets `APPROVAL_DECIDED`
 Every new approval request notifies the officers and administrators who can decide it (not the requester), type `APPROVAL_REQUESTED`.
 
 ### Results
+Winners: with no more candidates than seats, all are elected. Otherwise the top `seats` candidates are elected, **unless the last seat is tied**: then nobody tied for it is elected and they are flagged `tiedForSeat`. SEVS never breaks a tie on its own.
 | Method & path | Roles | Request | `data` |
 |---|---|---|---|
-| `POST /elections/:electionId/results/tally` | O | — | `null`. Only when `CLOSED`; can be re-run until publication. |
-| `POST /elections/:electionId/results/publish` | O | — | `ApprovalRequest` **(DAT)**. 409 if not tallied yet. |
+| `POST /elections/:electionId/results/tally` | O | — | `null`. Only when `CLOSED`; can be re-run until publication is requested (409 while a publication request is waiting). |
+| `POST /elections/:electionId/results/publish` | O | — | `ApprovalRequest` **(DAT)** with `payload { talliedAt, summary: [{ position, totalVotes, elected: ["Name (votes)"], tied: [...] }] }`. 409 if not tallied yet or one is already waiting. |
 | `GET /elections/:electionId/results` | Any | — | `Result[]`. Members: 403 until published. |
 | `GET /elections/:electionId/turnout` | Any | — | `{ votesCast, eligibleVoters, turnoutPercent, isLive }`. Members: 403 until published. |
 

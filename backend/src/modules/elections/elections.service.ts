@@ -242,6 +242,7 @@ export async function reviewApproval(
 export async function closeElection(
   officerId: string,
   electionId: string,
+  reason?: string,
 ): Promise<ElectionDto> {
   const election = await getElectionOrThrow(electionId);
 
@@ -251,6 +252,15 @@ export async function closeElection(
     if (err instanceof InvalidTransitionError)
       throw new ConflictError(err.message);
     throw err;
+  }
+
+  // Before the scheduled end, closing shuts out members who have not voted:
+  // the officer must say why, and members are told.
+  const early = new Date() < election.endDate;
+  if (early && (!reason || reason.length < 10)) {
+    throw new ValidationError([
+      { field: "reason", message: "Voting is scheduled to stay open. Explain why you are closing it early, in at least 10 characters." },
+    ]);
   }
 
   const updated = await electionsRepository.markClosed(
@@ -266,20 +276,22 @@ export async function closeElection(
     resourceId: electionId,
     electionId,
     outcome: "SUCCESS",
-    metadata: { trigger: "MANUAL" },
+    metadata: { trigger: "MANUAL", early, ...(early ? { reason, scheduledEnd: election.endDate.toISOString() } : {}) },
   });
 
-  notifyVotingClosed(updated);
+  notifyVotingClosed(updated, early ? reason : undefined);
   return toElectionDto(updated);
 }
 
 // Fire-and-forget, after the close is saved. Same message whether an officer
 // closed the election or the scheduler did.
-function notifyVotingClosed(election: Election): void {
+function notifyVotingClosed(election: Election, earlyReason?: string): void {
   notifyAllActiveMembers({
     type: "ELECTION_CLOSED",
-    title: "Voting has closed",
-    message: `Voting for "${election.name}" has closed. Results will be shared once they are published.`,
+    title: earlyReason ? "Voting was closed early" : "Voting has closed",
+    message: earlyReason
+      ? `Voting for "${election.name}" was closed before its scheduled end. Reason: ${earlyReason} Results will be shared once they are published.`
+      : `Voting for "${election.name}" has closed. Results will be shared once they are published.`,
     electionId: election.id,
   }).catch(() => {});
 }

@@ -36,6 +36,7 @@ async function votedAndClosed() {
       await api()
         .post(`/api/v1/elections/${fx.election.id}/close`)
         .set(bearer(officer))
+        .send({ reason: "All members have voted; closing early." })
     ).status,
   ).toBe(200);
   return { officer, o2, o3, ...fx };
@@ -138,7 +139,7 @@ describe("results", () => {
     ).toBe(403);
   });
 
-  it("ties go to the earliest-registered candidate (documented rule)", async () => {
+  it("a tie for the last seat elects nobody tied and is flagged for officials to resolve", async () => {
     const officer = await createUser("ELECTION_OFFICER");
     const fx = await createOpenElection(officer.id);
     for (const pick of [fx.chairA.id, fx.chairB.id]) {
@@ -154,12 +155,41 @@ describe("results", () => {
     }
     await api()
       .post(`/api/v1/elections/${fx.election.id}/close`)
-      .set(bearer(officer));
+      .set(bearer(officer))
+      .send({ reason: "All members have voted; closing early." });
     await api().post(url(fx.election.id, "/tally")).set(bearer(officer));
-    const chairWinner = await prisma.result.findFirstOrThrow({
-      where: { positionId: fx.chair.id, isWinner: true },
+    expect(
+      await prisma.result.count({
+        where: { positionId: fx.chair.id, isWinner: true },
+      }),
+    ).toBe(0);
+
+    const res = await api().get(url(fx.election.id)).set(bearer(officer));
+    const chair = res.body.data.filter(
+      (r: { positionId: string }) => r.positionId === fx.chair.id,
+    );
+    expect(
+      chair.map((r: { tiedForSeat: boolean; isWinner: boolean }) => [
+        r.tiedForSeat,
+        r.isWinner,
+      ]),
+    ).toEqual([
+      [true, false],
+      [true, false],
+    ]);
+    const treasurer = res.body.data.filter(
+      (r: { positionId: string }) => r.positionId === fx.treasurer.id,
+    );
+    expect(
+      treasurer.find(
+        (r: { candidateId: string }) => r.candidateId === fx.treasA.id,
+      ),
+    ).toMatchObject({ isWinner: true, tiedForSeat: false });
+
+    const log = await prisma.auditLog.findFirstOrThrow({
+      where: { action: "RESULTS_TALLIED", electionId: fx.election.id },
     });
-    expect(chairWinner.candidateId).toBe(fx.chairA.id);
+    expect(log.metadata).toMatchObject({ tiedPositions: ["Chairperson"] });
   });
 
   it("members can still read published results after the election is archived", async () => {

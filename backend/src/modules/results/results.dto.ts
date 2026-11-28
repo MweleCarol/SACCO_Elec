@@ -8,7 +8,12 @@ export interface ResultDto {
   candidateName: string;
   voteCount: number;
   isWinner: boolean;
+  // Tied for the last seat of the position: nobody tied is declared elected;
+  // officials resolve it under the SACCO's by-laws.
+  tiedForSeat: boolean;
+  seats: number;
   status: ResultStatus;
+  computedAt: Date; // when the votes were counted
   publishedAt: Date | null;
 }
 

@@ -5,7 +5,7 @@ import { validate } from "../../shared/middleware/validate";
 import * as controller from "./elections.controller";
 import {
   createElectionSchema, updateElectionSchema, rescheduleElectionSchema,
-  cancelElectionSchema, reviewApprovalSchema, listElectionsQuerySchema, electionIdParamSchema,
+  cancelElectionSchema, reviewApprovalSchema, listElectionsQuerySchema, electionIdParamSchema, closeElectionSchema,
 } from "./elections.schema";
 
 const router = Router();
@@ -34,7 +34,7 @@ router.post(
 );
 router.post(
   "/:id/close", authorize("ELECTION_OFFICER"),
-  validate({ params: electionIdParamSchema }), controller.close
+  validate({ params: electionIdParamSchema, body: closeElectionSchema }), controller.close
 );
 router.post(
   "/:id/cancel", authorize("ELECTION_ADMINISTRATOR"), // TEMPORARY STOPGAP — Phase 7 replaces this

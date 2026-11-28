@@ -3,7 +3,7 @@ import { sendSuccess } from "../../shared/responses/ApiResponse";
 import * as electionsService from "./elections.service";
 import {
   CreateElectionInput, UpdateElectionInput, RescheduleElectionInput,
-  CancelElectionInput, ReviewApprovalInput, ListElectionsQuery,
+  CancelElectionInput, ReviewApprovalInput, ListElectionsQuery, CloseElectionInput,
 } from "./elections.schema";
 
 function idParam(res: Response): string {
@@ -51,7 +51,8 @@ export async function activate(req: Request, res: Response): Promise<void> {
 // same pattern for cancel and reschedule — just update the message text
 
 export async function close(req: Request, res: Response): Promise<void> {
-  const election = await electionsService.closeElection(req.user!.id, idParam(res));
+  const body = (res.locals.validated?.body ?? {}) as CloseElectionInput;
+  const election = await electionsService.closeElection(req.user!.id, idParam(res), body.reason);
   sendSuccess(res, election, "Election closed.");
 }
 

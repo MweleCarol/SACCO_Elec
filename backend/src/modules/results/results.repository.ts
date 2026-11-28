@@ -37,7 +37,7 @@ export async function replaceResults(
 export function listResults(electionId: string) {
   return prisma.result.findMany({
     where: { electionId },
-    include: { position: { select: { name: true } }, candidate: { select: { displayName: true } } },
+    include: { position: { select: { name: true, seats: true, order: true } }, candidate: { select: { displayName: true } } },
     orderBy: [{ positionId: "asc" }, { voteCount: "desc" }],
   });
 }

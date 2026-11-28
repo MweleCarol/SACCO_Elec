@@ -81,3 +81,11 @@ export const listElectionsQuerySchema = z.object({
 });
 
 export type ListElectionsQuery = z.infer<typeof listElectionsQuerySchema>;
+
+
+// Closing before the scheduled end shuts out members who have not voted yet,
+// so a reason is then required (checked in the service, which knows the time).
+export const closeElectionSchema = z.object({
+  reason: z.string().trim().max(500, "Keep the reason under 500 characters.").optional(),
+});
+export type CloseElectionInput = z.infer<typeof closeElectionSchema>;

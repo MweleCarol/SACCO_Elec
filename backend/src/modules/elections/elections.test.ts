@@ -216,7 +216,8 @@ describe("lifecycle", () => {
     const e = await createElection(officer.id, { status: "ACTIVE" });
     const res = await api()
       .post(`/api/v1/elections/${e.id}/close`)
-      .set(bearer(officer));
+      .set(bearer(officer))
+      .send({ reason: "All members have voted; closing early." });
     expect(res.status).toBe(200);
     expect(res.body.data.status).toBe("CLOSED");
     expect(
