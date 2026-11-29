@@ -72,6 +72,7 @@ export function useDecideApproval() {
       queryClient.invalidateQueries({ queryKey: ["elections"] });
       queryClient.invalidateQueries({ queryKey: ["notifications"] });
       queryClient.invalidateQueries({ queryKey: ["users"] });
+      queryClient.invalidateQueries({ queryKey: ["settings"] });
     },
   });
 }

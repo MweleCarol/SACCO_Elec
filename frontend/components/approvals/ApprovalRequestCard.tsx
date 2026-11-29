@@ -19,10 +19,15 @@ export const ACTION_LABEL: Record<string, string> = {
   RESULT_PUBLICATION: "Publish the results",
   USER_ROLE_CHANGE: "Change a staff role",
   USER_MFA_RESET: "Reset two-factor sign-in",
+  SETTINGS_CHANGE: "Change the system settings",
 };
 
-// Requests about a person's account: decided by another administrator only.
-export const ACCOUNT_ACTIONS = ["USER_ROLE_CHANGE", "USER_MFA_RESET"];
+// Requests about a person's account or the settings: decided by another
+// administrator only.
+export const ACCOUNT_ACTIONS = ["USER_ROLE_CHANGE", "USER_MFA_RESET", "SETTINGS_CHANGE"];
+
+const showValue = (v: number | boolean, setting?: string) =>
+  typeof v === "boolean" ? (v ? "On" : "Off") : setting === "closingReminderHours" ? (v === 0 ? "Off" : `${v} hours before`) : String(v);
 
 const STATUS: Record<
   ApprovalRequest["status"],
@@ -75,6 +80,7 @@ export function ApprovalRequestCard({
   const roleChange =
     r.payload && "previousRole" in r.payload ? r.payload : null;
   const person = r.payload && "fullName" in r.payload ? r.payload : null;
+  const settings = r.payload && "changes" in r.payload ? r.payload : null;
   const what = roleChange?.newAccount
     ? "Activate a new staff account"
     : (ACTION_LABEL[r.actionType] ??
@@ -251,6 +257,18 @@ export function ApprovalRequestCard({
           </dd>
         </dl>
       )}
+            {settings && (
+        <dl className="mt-3 grid gap-1 rounded-lg bg-[var(--sevs-bg)] px-3 py-2 text-sm text-[var(--sevs-text-body)] sm:grid-cols-[auto_1fr] sm:gap-x-3">
+          {settings.changes.map((c) => (
+            <div key={c.setting} className="contents">
+              <dt className="font-semibold">{c.label}</dt>
+              <dd>
+                <s>{showValue(c.from, c.setting)}</s> → <strong>{showValue(c.to, c.setting)}</strong>
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
       {r.payload && "summary" in r.payload && (
         <div className="mt-3 rounded-lg bg-[var(--sevs-bg)] px-3 py-2 text-sm text-[var(--sevs-text-body)]">
           <p className="mb-1 text-xs text-[var(--sevs-text-muted)]">
@@ -387,6 +405,7 @@ export function ApprovalRequestCard({
       {canDecide && (
         <div className="mt-3 flex flex-wrap gap-2">
           <button
+            type="button"
             onClick={() => setDialog("approve")}
             className="rounded-lg bg-[var(--sevs-navy)] px-4 py-2 text-sm font-bold text-white hover:bg-[var(--sevs-navy-hover)]"
           >
@@ -397,6 +416,7 @@ export function ApprovalRequestCard({
             </span>
           </button>
           <button
+            type="button"
             onClick={() => setDialog("reject")}
             className="rounded-lg border border-red-300 bg-white px-4 py-2 text-sm font-bold text-red-700 hover:bg-red-50"
           >

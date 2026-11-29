@@ -6,6 +6,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { RoleSidebar } from "@/components/layout/RoleSidebar";
 import { MobileBottomNav, hidesBottomNav } from "@/components/layout/MobileBottomNav";
 import { MemberHelpAssistant } from "@/components/ai/MemberHelpAssistant";
+import { useFeatures } from "@/hooks/useSettings";
 
 const PUBLIC_PATHS = ["/", "/login", "/register"];
 // Staff without two-factor see only this page (the backend blocks the rest).
@@ -22,6 +23,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname() ?? "/";
   const router = useRouter();
   const { user, status } = useAuth();
+  // The help assistant shows only while administrators have it switched on.
+  const features = useFeatures(status === "authenticated" && user?.role === "MEMBER" && !user.mfaSetupRequired);
   const isPublic = PUBLIC_PATHS.includes(pathname);
 
   useEffect(() => {
@@ -79,7 +82,7 @@ export function AppShell({ children }: { children: ReactNode }) {
         {children}
       </div>
       <MobileBottomNav role={user.role} />
-      {user.role === "MEMBER" && <MemberHelpAssistant />}
+      {user.role === "MEMBER" && features.data?.memberAssistantEnabled && <MemberHelpAssistant />}
     </div>
   );
 }

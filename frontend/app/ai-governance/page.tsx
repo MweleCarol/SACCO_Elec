@@ -7,6 +7,7 @@ import { askCopilot } from "@/services/ai.service";
 import { Topbar } from "@/components/layout/Topbar";
 import { AssistantChat } from "@/components/ai/AssistantChat";
 import { InsightsPanel } from "@/components/ai/InsightsPanel";
+import { useFeatures } from "@/hooks/useSettings";
 
 const COPILOT_SUGGESTIONS = [
   "Summarise the state of our elections",
@@ -20,6 +21,8 @@ const COPILOT_SUGGESTIONS = [
 export default function AiGovernancePage() {
   const { user } = useAuth();
   const [notice, setNotice] = useState<string | null>(null);
+  const features = useFeatures(!!user && user.role !== "MEMBER");
+  const copilotOff = features.data?.staffCopilotEnabled === false;
 
   if (!user) return null;
   if (user.role === "MEMBER") {
@@ -71,6 +74,16 @@ export default function AiGovernancePage() {
                   <p className="mt-1 text-sm text-[var(--sevs-text-body)]">
                     The Copilot chat is for election officers and administrators. Auditors keep an independent, read-only
                     view of the insights and the audit trail.
+                  </p>
+                </div>
+              </div>
+            ) : copilotOff ? (
+              <div className="flex items-start gap-3 rounded-2xl border border-[var(--sevs-border)] bg-white p-5 shadow-sm">
+                <Info className="mt-0.5 h-5 w-5 shrink-0 text-[var(--sevs-navy)]" aria-hidden="true" />
+                <div>
+                  <h2 className="font-bold text-[var(--sevs-navy)]">Copilot is turned off</h2>
+                  <p className="mt-1 text-sm text-[var(--sevs-text-body)]">
+                    An administrator has switched the Copilot off in Settings. The automatic governance checks keep running.
                   </p>
                 </div>
               </div>

@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { Info, Plus, Trash2 } from "lucide-react";
 import { useCurrentMember } from "@/hooks/useCurrentMember";
 import { useCreateElection } from "@/hooks/useStaffElections";
+import { useSettings } from "@/hooks/useSettings";
 import { getApiErrorMessage, getApiFieldErrors } from "@/services/api/errors";
 import { Topbar } from "@/components/layout/Topbar";
 import { FormField } from "@/components/ui/FormField";
@@ -32,7 +33,11 @@ export default function NewElectionPage() {
   const [description, setDescription] = useState("");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
-  const [requiredApprovals, setRequiredApprovals] = useState(2);
+  // The lowest allowed is set by administrators (Settings); start there.
+  const settings = useSettings();
+  const minApprovals = settings.data?.editable.minimumApprovals ?? 2;
+  const [chosenApprovals, setRequiredApprovals] = useState<number | null>(null);
+  const requiredApprovals = chosenApprovals ?? minApprovals;
   const [positions, setPositions] = useState<{ key: number; name: string; description: string }[]>([
     { key: 1, name: "", description: "" },
   ]);
@@ -61,7 +66,7 @@ export default function NewElectionPage() {
     else if (start <= new Date()) e.startDate = "Voting must open in the future.";
     if (!end) e.endDate = "Choose when voting closes.";
     else if (start && end <= start) e.endDate = "Voting must close after it opens.";
-    if (!(requiredApprovals >= 1 && requiredApprovals <= 10)) e.requiredApprovals = "Choose between 1 and 10.";
+    if (!(requiredApprovals >= minApprovals && requiredApprovals <= 10)) e.requiredApprovals = `Choose between ${minApprovals} and 10.`;
     if (named.some((p) => p.name.trim().length < 2)) e.positions = "Each position name needs at least 2 characters.";
     const lower = named.map((p) => p.name.trim().toLowerCase());
     if (new Set(lower).size !== lower.length) e.positions = "Two positions have the same name.";
@@ -166,7 +171,7 @@ export default function NewElectionPage() {
               aria-invalid={errors.requiredApprovals ? true : undefined}
               className="w-full rounded-lg border border-[var(--sevs-border)] bg-white px-3 py-2.5 text-sm focus:border-[var(--sevs-navy)] focus:outline-none focus:ring-2 focus:ring-[var(--sevs-navy)]/20 sm:w-40"
             >
-              {[1, 2, 3, 4, 5].map((n) => (
+                {Array.from({ length: Math.max(5, minApprovals) - minApprovals + 1 }, (_, i) => minApprovals + i).map((n) => (
                 <option key={n} value={n}>
                   {n}
                 </option>
@@ -175,7 +180,8 @@ export default function NewElectionPage() {
             <p id={ids.approvalsHint} className="mt-1 flex items-start gap-1.5 text-xs text-[var(--sevs-text-muted)]">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
               Opening voting, cancelling, rescheduling and publishing results each need this many approvals from
-              other officers or administrators. The person who asks cannot approve their own request. 2 is recommended.
+              other officers or administrators. The person who asks cannot approve their own request. Administrators
+              have set the minimum to {minApprovals}.
             </p>
             {errors.requiredApprovals && (
               <p role="alert" className="mt-1 text-xs text-red-600">{errors.requiredApprovals}</p>

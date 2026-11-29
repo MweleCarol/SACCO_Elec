@@ -67,9 +67,7 @@ export type ApprovalActionType =
   | "ELECTION_CANCELLATION"
   | "ELECTION_RESCHEDULE"
   | "RESULT_PUBLICATION"
-  // About a person's account; decided by another administrator only.
-  | "USER_ROLE_CHANGE"
-  | "USER_MFA_RESET";
+  | "USER_ROLE_CHANGE" | "USER_MFA_RESET" | "SETTINGS_CHANGE";
 export type ApprovalStatus =
   | "PENDING"
   | "APPROVED"
@@ -222,6 +220,8 @@ export type ApprovalPayload =
   | { talliedAt: string; summary: PublicationSummaryRow[] } // result publication
   | RoleChangePayload // USER_ROLE_CHANGE
   | MfaResetPayload // USER_MFA_RESET
+  | SettingsChangePayload // SETTINGS_CHANGE
+
   | null;
 
 export interface RoleChangePayload {
@@ -232,6 +232,11 @@ export interface RoleChangePayload {
   newAccount: boolean; // activating a new staff account
   reason: string;
 }
+export interface SettingsChangePayload {
+  changes: { setting: keyof EditableSettings; label: string; from: number | boolean; to: number | boolean }[];
+  reason: string;
+}
+
 export interface MfaResetPayload {
   fullName: string;
   email: string;
@@ -250,7 +255,7 @@ export interface PublicationSummaryRow {
 export interface ApprovalRequest {
   id: string;
   actionType: ApprovalActionType;
-  resourceType: "Election";
+  resourceType: "Election" | "User" | "Settings";
   resourceId: string;
   electionId: string | null;
   requestedById: string;
@@ -476,3 +481,34 @@ export interface ChatTurn {
   role: "user" | "assistant";
   text: string;
 }
+
+
+// ---------- Settings ----------
+export interface EditableSettings {
+  minimumApprovals: number; // 2–5
+  closingReminderHours: number; // 0 = off
+  memberAssistantEnabled: boolean;
+  staffCopilotEnabled: boolean;
+}
+// Security rules fixed in the server configuration (read-only).
+export interface FixedRules {
+  staffTwoFactorRequired: boolean;
+  accountChangeApprovals: number;
+  approvalRequestExpiryDays: number;
+  rejectionNeedsReason: boolean;
+  accessTokenLifetime: string;
+  refreshTokenLifetime: string;
+  signInAttemptsPer15Minutes: number;
+  aiQuestionsPer15Minutes: number;
+  aiKeyConfigured: boolean;
+  timeZone: string;
+  devSkipMfa: boolean;
+}
+export interface SettingsView {
+  editable: EditableSettings;
+  updatedAt: string;
+  updatedBy: string | null;
+  pendingChange: ApprovalRequest | null;
+  fixed: FixedRules;
+}
+export interface Features { memberAssistantEnabled: boolean; staffCopilotEnabled: boolean }

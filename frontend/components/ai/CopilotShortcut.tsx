@@ -1,9 +1,15 @@
+"use client";
+
 import Link from "next/link";
+import { useFeatures } from "@/hooks/useSettings";
 import { ArrowRight, Sparkles } from "lucide-react";
 
 // A small card that opens the AI Insights page, where the Copilot lives.
 // One chat in one place, rather than a separate copy on each screen.
 export function CopilotShortcut({ description }: { description: string }) {
+  const features = useFeatures();
+  // Hidden while administrators have the Copilot switched off.
+  if (features.data && !features.data.staffCopilotEnabled) return null;
   return (
     <div className="rounded-2xl border border-[var(--sevs-border)] bg-white p-5 shadow-sm sm:p-6">
       <div className="mb-2 flex items-center gap-2">

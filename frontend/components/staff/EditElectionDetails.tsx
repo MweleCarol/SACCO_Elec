@@ -3,6 +3,7 @@
 import { useId, useState, type FormEvent } from "react";
 import type { Election } from "@/types/api";
 import { useElectionActions } from "@/hooks/useStaffElections";
+import { useSettings } from "@/hooks/useSettings";
 import { localInputValue } from "@/lib/dateInput";
 import { getApiErrorMessage, getApiFieldErrors } from "@/services/api/errors";
 import { FormField } from "@/components/ui/FormField";
@@ -32,6 +33,18 @@ export function EditElectionDetails({
   const [requiredApprovals, setRequiredApprovals] = useState(
     e.requiredApprovals,
   );
+  // Choices start at the minimum set by administrators; an older election
+  // below it keeps its value listed so the form shows the truth.
+  const minApprovals = useSettings().data?.editable.minimumApprovals ?? 2;
+  const choices = [
+    ...new Set([
+      e.requiredApprovals,
+      ...Array.from(
+        { length: Math.max(5, minApprovals) - minApprovals + 1 },
+        (_, i) => minApprovals + i,
+      ),
+    ]),
+  ].sort((a, b) => a - b);
   const [errors, setErrors] = useState<Errors>({});
 
   async function submit(ev: FormEvent) {
@@ -149,9 +162,10 @@ export function EditElectionDetails({
           onChange={(ev) => setRequiredApprovals(Number(ev.target.value))}
           className="w-full rounded-lg border border-[var(--sevs-border)] bg-white px-3 py-2.5 text-sm sm:w-40"
         >
-          {[1, 2, 3, 4, 5].map((n) => (
-            <option key={n} value={n}>
+          {choices.map((n) => (
+            <option key={n} value={n} disabled={n < minApprovals}>
               {n}
+              {n < minApprovals ? " (below the minimum)" : ""}
             </option>
           ))}
         </select>
