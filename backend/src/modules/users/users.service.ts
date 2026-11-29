@@ -13,7 +13,7 @@ import {
   notify,
   notifyAdministrators,
 } from "../notifications/notifications.service";
-import { requestAccountApproval } from "../approvals/approvals.service";
+import { requestAdminApproval } from "../approvals/approvals.service";
 import { ApprovalRequestDto } from "../approvals/approvals.dto";
 import { isStaffRole } from "../../shared/utils/mfaPolicy";
 import * as usersRepository from "./users.repository";
@@ -230,9 +230,10 @@ export async function createAdminAccount(
     metadata: { role: input.role },
   });
 
-  const approvalRequest = await requestAccountApproval({
+  const approvalRequest = await requestAdminApproval({
     actionType: "USER_ROLE_CHANGE",
-    userId: user.id,
+    resourceType: "User",
+    resourceId: user.id,
     requestedById: actingAdminId,
     payload: roleChangePayload(user, input.role, "New staff account.", true),
     summary: `Activate a new ${roleLabel(input.role)} account for ${user.fullName}`,
@@ -306,9 +307,10 @@ export async function requestRoleChange(
     );
   }
 
-  return requestAccountApproval({
+  return requestAdminApproval({
     actionType: "USER_ROLE_CHANGE",
-    userId: target.id,
+    resourceType: "User",
+    resourceId: target.id,
     requestedById: actingAdminId,
     payload: roleChangePayload(target, input.role, input.reason, reactivating),
     summary: reactivating
@@ -334,9 +336,10 @@ export async function requestMfaReset(
       `${target.fullName} does not have two-factor sign-in turned on.`,
     );
 
-  return requestAccountApproval({
+  return requestAdminApproval({
     actionType: "USER_MFA_RESET",
-    userId: target.id,
+    resourceType: "User",
+    resourceId: target.id,
     requestedById: actingAdminId,
     payload: {
       fullName: target.fullName,

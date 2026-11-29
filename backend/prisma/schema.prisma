@@ -79,6 +79,8 @@ model Election {
   // Set when the election was cancelled (status ARCHIVED) rather than finished.
   cancelledAt        DateTime?
   cancellationReason String?
+  // When members who had not voted were reminded that voting closes soon.
+  closingReminderSentAt DateTime?
   eligibleVoterCount Int?
   approvalRequests   ApprovalRequest[]
   candidates         Candidate[]
@@ -379,4 +381,22 @@ model MfaBackupCode {
 
   @@unique([userId, codeHash])
   @@index([userId])
+}
+
+
+// The settings an administrator may change (one row, id 1). Changes need
+// another administrator's approval (SETTINGS_CHANGE). Security rules are not
+// here: they are fixed in the server configuration.
+model SystemSettings {
+  id                     Int      @id @default(1)
+  // No election action (open voting, reschedule, cancel, publish) may need
+  // fewer approvals than this. New elections start at this number.
+  minimumApprovals       Int      @default(2)
+  // Hours before voting closes that members who have not voted are reminded.
+  // 0 = no reminder.
+  closingReminderHours   Int      @default(24)
+  memberAssistantEnabled Boolean  @default(true)
+  staffCopilotEnabled    Boolean  @default(true)
+  updatedAt              DateTime @updatedAt
+  updatedById            String?
 }

@@ -37,6 +37,9 @@ import {
   notify,
   notifyAllActiveMembers,
 } from "../notifications/notifications.service";
+import { getSettings } from "../settings/settings.service";
+import { env } from "../../config/env";
+import { prisma } from "../../config/prisma";
 
 async function getElectionOrThrow(id: string): Promise<Election> {
   const election = await electionsRepository.findElectionById(id);
@@ -58,16 +61,31 @@ function assertTransitionOrConflict(
   }
 }
 
+// No election may need fewer approvals than the minimum in Settings.
+async function checkApprovals(requested: number | undefined): Promise<number> {
+  const { minimumApprovals } = await getSettings();
+  if (requested !== undefined && requested < minimumApprovals) {
+    throw new ValidationError([
+      {
+        field: "requiredApprovals",
+        message: `At least ${minimumApprovals} approvals are required (set by administrators in Settings).`,
+      },
+    ]);
+  }
+  return requested ?? minimumApprovals;
+}
+
 export async function createElection(
   officerId: string,
   input: CreateElectionInput,
 ): Promise<ElectionDto> {
+  const requiredApprovals = await checkApprovals(input.requiredApprovals);
   const election = await electionsRepository.createElection({
     name: input.name,
     description: input.description,
     startDate: input.startDate,
     endDate: input.endDate,
-    requiredApprovals: input.requiredApprovals,
+    requiredApprovals,
     createdById: officerId,
   });
 
@@ -99,6 +117,8 @@ export async function updateElection(
   if (endDate <= startDate) {
     throw new ConflictError("End date must be after start date.");
   }
+  if (input.requiredApprovals !== undefined)
+    await checkApprovals(input.requiredApprovals);
 
   const updated = await electionsRepository.updateElection(
     electionId,
@@ -259,7 +279,11 @@ export async function closeElection(
   const early = new Date() < election.endDate;
   if (early && (!reason || reason.length < 10)) {
     throw new ValidationError([
-      { field: "reason", message: "Voting is scheduled to stay open. Explain why you are closing it early, in at least 10 characters." },
+      {
+        field: "reason",
+        message:
+          "Voting is scheduled to stay open. Explain why you are closing it early, in at least 10 characters.",
+      },
     ]);
   }
 
@@ -276,7 +300,13 @@ export async function closeElection(
     resourceId: electionId,
     electionId,
     outcome: "SUCCESS",
-    metadata: { trigger: "MANUAL", early, ...(early ? { reason, scheduledEnd: election.endDate.toISOString() } : {}) },
+    metadata: {
+      trigger: "MANUAL",
+      early,
+      ...(early
+        ? { reason, scheduledEnd: election.endDate.toISOString() }
+        : {}),
+    },
   });
 
   notifyVotingClosed(updated, early ? reason : undefined);
@@ -336,6 +366,50 @@ export async function autoCloseEndedElections(
   return closed;
 }
 
+
+// Reminds members who have not voted yet that voting closes soon, once per
+// election, when its end is within the hours set in Settings (0 = off).
+// Says nothing about how anyone voted: it only uses whether they have voted.
+export async function sendClosingReminders(now: Date = new Date()): Promise<string[]> {
+  const { closingReminderHours } = await getSettings();
+  if (closingReminderHours === 0) return [];
+  const soon = await prisma.election.findMany({
+    where: {
+      status: "ACTIVE",
+      closingReminderSentAt: null,
+      endDate: { gt: now, lte: new Date(now.getTime() + closingReminderHours * 3600_000) },
+    },
+  });
+  const reminded: string[] = [];
+  for (const election of soon) {
+    // Claim it first, so two passes never remind twice.
+    const claimed = await prisma.election.updateMany({
+      where: { id: election.id, closingReminderSentAt: null },
+      data: { closingReminderSentAt: now },
+    });
+    if (claimed.count === 0) continue;
+    const notVoted = await prisma.user.findMany({
+      where: {
+        role: "MEMBER", status: "ACTIVE", membershipStatus: "ACTIVE",
+        participations: { none: { electionId: election.id } },
+      },
+      select: { id: true },
+    });
+    await notify(notVoted.map((u) => u.id), {
+      type: "ELECTION_CLOSING_SOON",
+      title: "Voting closes soon",
+      message: `Voting for "${election.name}" closes ${election.endDate.toLocaleString("en-KE", { timeZone: env.GOVERNANCE_TIMEZONE, dateStyle: "medium", timeStyle: "short" })}. You have not voted yet.`,
+      electionId: election.id,
+    });
+    await writeAuditLog({
+      actorId: null, action: "CLOSING_REMINDER_SENT", resourceType: "Election", resourceId: election.id,
+      electionId: election.id, outcome: "SUCCESS", metadata: { membersReminded: notVoted.length, hoursBefore: closingReminderHours },
+    });
+    reminded.push(election.id);
+  }
+  return reminded;
+}
+
 // Voting can only open on a complete ballot: at least one position, every
 // position with at least one approved candidate, and a voting period that has
 // not already ended. Checked when activation is requested and again inside the
@@ -382,7 +456,11 @@ export async function activateElection(officerId: string, electionId: string) {
 // Elections can be cancelled before voting starts (draft, approved or
 // scheduled). Once voting is open the only way forward is to close it, so
 // ballots already cast are never thrown away by a cancellation.
-const CANCELLABLE_STATUSES: ElectionStatus[] = ["DRAFT", "APPROVED", "SCHEDULED"];
+const CANCELLABLE_STATUSES: ElectionStatus[] = [
+  "DRAFT",
+  "APPROVED",
+  "SCHEDULED",
+];
 
 export async function cancelElection(
   adminId: string,
@@ -394,7 +472,7 @@ export async function cancelElection(
     throw new ConflictError(
       election.status === "PENDING_APPROVAL"
         ? "This election is waiting for approval. Send it back to draft first, then cancel it."
-        : "Only elections that have not started voting can be cancelled. Once voting is open, close the election instead."
+        : "Only elections that have not started voting can be cancelled. Once voting is open, close the election instead.",
     );
   }
 
@@ -418,18 +496,33 @@ export async function rescheduleElection(
   // A draft's dates are edited directly; approval is only needed once the
   // election has been announced to members.
   if (election.status === "DRAFT" || election.status === "PENDING_APPROVAL") {
-    throw new ConflictError("This election has not been approved yet. Edit its dates in Details instead.");
+    throw new ConflictError(
+      "This election has not been approved yet. Edit its dates in Details instead.",
+    );
   }
   if (!RESCHEDULABLE_STATUSES.includes(election.status)) {
-    throw new ConflictError("Voting has already started, so this election can no longer be rescheduled.");
+    throw new ConflictError(
+      "Voting has already started, so this election can no longer be rescheduled.",
+    );
   }
   if (input.startDate.getTime() <= Date.now()) {
-    throw new ValidationError([{ field: "startDate", message: "The new start must be in the future." }]);
+    throw new ValidationError([
+      { field: "startDate", message: "The new start must be in the future." },
+    ]);
   }
   // To the minute: date pickers have no seconds.
-  const sameMinute = (a: Date, b: Date) => Math.floor(a.getTime() / 60000) === Math.floor(b.getTime() / 60000);
-  if (sameMinute(input.startDate, election.startDate) && sameMinute(input.endDate, election.endDate)) {
-    throw new ValidationError([{ field: "startDate", message: "These are the current dates. Change at least one of them." }]);
+  const sameMinute = (a: Date, b: Date) =>
+    Math.floor(a.getTime() / 60000) === Math.floor(b.getTime() / 60000);
+  if (
+    sameMinute(input.startDate, election.startDate) &&
+    sameMinute(input.endDate, election.endDate)
+  ) {
+    throw new ValidationError([
+      {
+        field: "startDate",
+        message: "These are the current dates. Change at least one of them.",
+      },
+    ]);
   }
 
   return requestApproval({
@@ -452,7 +545,11 @@ export async function rescheduleElection(
 const RESCHEDULABLE_STATUSES: ElectionStatus[] = ["APPROVED", "SCHEDULED"];
 
 const kenyaTime = (d: Date) =>
-  d.toLocaleString("en-KE", { timeZone: "Africa/Nairobi", dateStyle: "medium", timeStyle: "short" });
+  d.toLocaleString("en-KE", {
+    timeZone: "Africa/Nairobi",
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
 
 // --- These three EXECUTE the change. Called only by approvals.service, inside
 // its resolution transaction, after DAT quorum is reached. They are FAIL-CLOSED:
@@ -485,7 +582,9 @@ export async function executeActivation(
   tx: Prisma.TransactionClient,
 ): Promise<() => void> {
   await assertTransitionInTx(tx, electionId, "ACTIVE");
-  const current = await tx.election.findUniqueOrThrow({ where: { id: electionId } });
+  const current = await tx.election.findUniqueOrThrow({
+    where: { id: electionId },
+  });
   await assertBallotReady(current, tx);
 
   const election = await tx.election.update({
@@ -523,14 +622,22 @@ export async function executeCancellation(
   const current = await tx.election.findUnique({ where: { id: electionId } });
   if (!current) throw new NotFoundError("Election");
   if (!CANCELLABLE_STATUSES.includes(current.status)) {
-    throw new ConflictError("This election can no longer be cancelled: voting has started or it has already ended.");
+    throw new ConflictError(
+      "This election can no longer be cancelled: voting has started or it has already ended.",
+    );
   }
   await assertTransitionInTx(tx, electionId, "ARCHIVED");
 
   const now = new Date();
   const election = await tx.election.update({
     where: { id: electionId },
-    data: { status: "ARCHIVED", archivedAt: now, cancelledAt: now, cancellationReason: reason, updatedById: adminId },
+    data: {
+      status: "ARCHIVED",
+      archivedAt: now,
+      cancelledAt: now,
+      cancellationReason: reason,
+      updatedById: adminId,
+    },
   });
 
   await writeAuditLogInTransaction(tx, {
@@ -564,11 +671,15 @@ export async function executeReschedule(
   const current = await tx.election.findUnique({ where: { id: electionId } });
   if (!current) throw new NotFoundError("Election");
   if (!RESCHEDULABLE_STATUSES.includes(current.status)) {
-    throw new ConflictError("Voting has already started, so this election can no longer be rescheduled.");
+    throw new ConflictError(
+      "Voting has already started, so this election can no longer be rescheduled.",
+    );
   }
   // Approval can take days: new dates that are already in the past are refused.
   if (new Date(dates.startDate).getTime() <= Date.now()) {
-    throw new ConflictError("The new start time has already passed. Ask for a new reschedule with later dates.");
+    throw new ConflictError(
+      "The new start time has already passed. Ask for a new reschedule with later dates.",
+    );
   }
 
   const election = await tx.election.update({
@@ -588,7 +699,10 @@ export async function executeReschedule(
     electionId,
     outcome: "SUCCESS",
     metadata: {
-      from: { startDate: current.startDate.toISOString(), endDate: current.endDate.toISOString() },
+      from: {
+        startDate: current.startDate.toISOString(),
+        endDate: current.endDate.toISOString(),
+      },
       to: { startDate: dates.startDate, endDate: dates.endDate },
     },
   });

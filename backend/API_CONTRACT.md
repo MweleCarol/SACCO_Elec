@@ -175,7 +175,8 @@ type ApprovalActionType =
   | "ELECTION_RESCHEDULE"
   | "RESULT_PUBLICATION"
   | "USER_ROLE_CHANGE"
-  | "USER_MFA_RESET"; // account requests: about a user, decided by administrators
+  | "USER_MFA_RESET"
+  | "SETTINGS_CHANGE"; // admin requests: decided by another administrator
 type ApprovalStatus =
   | "PENDING"
   | "APPROVED"
@@ -304,7 +305,7 @@ interface Participation {
 interface ApprovalRequest {
   id: string;
   actionType: ApprovalActionType;
-  resourceType: "Election" | "User";
+  resourceType: "Election" | "User" | "Settings";
   resourceId: string;
   electionId: string | null;
   requestedById: string;
@@ -316,6 +317,7 @@ interface ApprovalRequest {
   // | { talliedAt, summary }                                                   publication
   // | { fullName, email, previousRole, role, newAccount, reason }              USER_ROLE_CHANGE
   // | { fullName, email, role, reason }                                        USER_MFA_RESET
+  // | { changes: [{ setting, label, from, to }], reason }                      SETTINGS_CHANGE (resourceId "system")
   expiresAt: string;
   createdAt: string;
   decidedAt: string | null;
@@ -394,6 +396,20 @@ interface AIInsight {
 | `POST /users/:id/role-change` | A     | `{ role, reason }` (reason 10–500).                                                                                                                                                                                                                                                                                                                                        | `ApprovalRequest` **(DAT)**, `USER_ROLE_CHANGE`, needs **1 approval from another administrator**. 403 for your own account; 409 if it is already their role, one is already waiting, or `MEMBER` for someone with no membership number. On a new staff account waiting for approval, asking again (same role) re-requests activation. On approval the person is signed out everywhere and notified. |
 | `POST /users/:id/mfa-reset`   | A     | `{ reason }` (10–500)                                                                                                                                                                                                                                                                                                                                                      | `ApprovalRequest` **(DAT)**, `USER_MFA_RESET`, 1 approval from another administrator. 403 for your own account; 409 if their 2FA is off. On approval 2FA is turned off, backup codes removed, the person signed out and notified; staff must set it up again at next sign-in.                                                                                                                       |     |
 
+### Settings
+
+| Method & path                   | Roles    | Request                                                                                                                                                           | `data`                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /settings/features`        | Any      | —                                                                                                                                                                 | `{ memberAssistantEnabled, staffCopilotEnabled }`                                                                                                                                                                                                                                                                                                                                                                                     |
+| `GET /settings`                 | O, A, Au | —                                                                                                                                                                 | `{ editable: { minimumApprovals, closingReminderHours, memberAssistantEnabled, staffCopilotEnabled }, updatedAt, updatedBy, pendingChange: ApprovalRequest \| null, fixed: { staffTwoFactorRequired, accountChangeApprovals, approvalRequestExpiryDays, rejectionNeedsReason, accessTokenLifetime, refreshTokenLifetime, signInAttemptsPer15Minutes, aiQuestionsPer15Minutes, aiKeyConfigured, timeZone, devSkipMfa } }`. No secrets. |
+| `POST /settings/change-request` | A        | `{ minimumApprovals? (2–5), closingReminderHours? (0–72, 0 = off), memberAssistantEnabled?, staffCopilotEnabled?, reason }` (at least one setting; reason 10–500) | `ApprovalRequest` **(DAT)**, `SETTINGS_CHANGE`, 1 approval from another administrator. 409 if nothing would change or one is already waiting. Not applied if the settings changed meanwhile (409 on approval).                                                                                                                                                                                                                        |
+
+What they control:
+
+- `minimumApprovals`: elections cannot be created or edited with fewer `requiredApprovals` (422 on `requiredApprovals`); new elections start at it when none is given.
+- `closingReminderHours`: members who have not voted get one `ELECTION_CLOSING_SOON` notification this many hours before voting closes.
+- AI switches: when off, the assistant / Copilot answers **503** "turned off by an administrator".
+
 ### Membership sync
 
 | Method & path               | Roles | Request                                                                                                                                   | `data`                                                                                                                                                                                               |
@@ -411,7 +427,7 @@ A sync never changes a member's email, password or account status.
 | ------------------------------------- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `GET /elections`                      | Any   | `?status=&page=&pageSize=`                                                                                                                                      | `{ elections: Election[], pagination }` (members: visible ones only)                                                                                                                                                                                                                                                                               |
 | `GET /elections/:id`                  | Any   | —                                                                                                                                                               | `Election` (404 if hidden from a member)                                                                                                                                                                                                                                                                                                           |
-| `POST /elections`                     | O     | `{ name, description?, startDate, endDate, requiredApprovals? (1–10, default 2) }`. Start must be in the future; end after start.                               | `Election` (201, `DRAFT`)                                                                                                                                                                                                                                                                                                                          |
+| `POST /elections`                     | O     | `{ name, description?, startDate, endDate, requiredApprovals? (Settings minimum–10, default the minimum)`. Start must be in the future; end after start.        | `Election` (201, `DRAFT`)                                                                                                                                                                                                                                                                                                                          |
 | `PATCH /elections/:id`                | O     | Any create field. **DRAFT only.**                                                                                                                               | `Election`                                                                                                                                                                                                                                                                                                                                         |
 | `POST /elections/:id/submit-approval` | O     | —                                                                                                                                                               | `Election` (`PENDING_APPROVAL`). **409** if the election has no positions.                                                                                                                                                                                                                                                                         |
 | `POST /elections/:id/review-approval` | A     | `{ decision: "APPROVE" \| "REJECT", comment? }`                                                                                                                 | `Election` (`APPROVED` or back to `DRAFT`). The officer who created it gets an `APPROVAL_DECIDED` notification that includes the comment.                                                                                                                                                                                                          |
@@ -479,7 +495,8 @@ On both routes the `decision` field in the body decides the outcome, not the URL
 | `POST /approval-requests/:id/decide` | O, A     | `{ decision: "APPROVE" \| "REJECT", comment? }`. **A rejection needs a comment of 10+ characters** (422 on `comment`); the requester is told it.                                                                        | `ApprovalRequest`. Status becomes `EXECUTED` once enough approvals arrive, or `REJECTED` on the first rejection. |
 
 Errors: 403 on your own request;
-**Account requests** (`USER_ROLE_CHANGE`, `USER_MFA_RESET`): only an **administrator** other than the requester and the person concerned may decide (403 otherwise). Only administrators are notified of them.409 if you already decided, it's already resolved, or it has expired.
+**Admin requests** (`USER_ROLE_CHANGE`, `USER_MFA_RESET`, `SETTINGS_CHANGE`): 1 approval from an **administrator** other than the requester and the person concerned (403 otherwise). Only administrators are notified of them.
+Election requests need at least the **minimum approvals in Settings**, even if the election was created with fewer.only an **administrator** other than the requester and the person concerned may decide (403 otherwise). Only administrators are notified of them.409 if you already decided, it's already resolved, or it has expired.
 Show progress as e.g. **"1 of 2 approvals"** using `approveCount` / `requiredApprovals`.
 
 On the list and single views each request also has:

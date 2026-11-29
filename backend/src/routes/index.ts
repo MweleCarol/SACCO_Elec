@@ -18,12 +18,14 @@ import { router as resultsRoutes } from "../modules/results/results.routes";
 import auditRoutes from "../modules/audit/audit.routes";
 import notificationsRoutes from "../modules/notifications/notifications.routes";
 import governanceRoutes from "../modules/ai-governance/ai-governance.routes";
+import settingsRoutes from "../modules/settings/settings.routes";
 
 const router = Router();
 
 router.use("/auth", authRoutes);
 router.use("/users", usersRoutes);
 router.use("/membership-sync", membershipSyncRoutes);
+router.use("/settings", settingsRoutes);
 router.use("/elections", electionsRoutes);
 router.use("/elections/:electionId/positions", positionsNestedRoutes);
 router.use("/positions", positionsStandaloneRoutes);

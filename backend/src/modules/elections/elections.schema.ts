@@ -6,7 +6,7 @@ export const createElectionSchema = z
     description: z.string().trim().optional(),
     startDate: z.coerce.date(),
     endDate: z.coerce.date(),
-    requiredApprovals: z.coerce.number().int().min(1).max(10).default(2),
+    requiredApprovals: z.coerce.number().int().min(1).max(10).optional(), // default: the minimum in Settings
   })
   .refine((data) => data.endDate > data.startDate, {
     message: "End date must be after start date.",

@@ -30,15 +30,25 @@ import {
   executeRoleChange,
   RoleChangePayload,
 } from "../users/users.service";
+import {
+  executeSettingsChange,
+  getSettings,
+  SettingsChangePayload,
+} from "../settings/settings.service";
 
-// Requests about a person's account rather than an election. Only another
-// administrator may decide them, never the requester or the person concerned.
-export const ACCOUNT_ACTIONS = ["USER_ROLE_CHANGE", "USER_MFA_RESET"] as const;
-export type AccountAction = (typeof ACCOUNT_ACTIONS)[number];
-const isAccountAction = (t: string): t is AccountAction =>
-  (ACCOUNT_ACTIONS as readonly string[]).includes(t);
+// Requests about a person's account or the system settings rather than an
+// election. Only another administrator may decide them, never the requester
+// or the person concerned.
+export const ADMIN_ACTIONS = [
+  "USER_ROLE_CHANGE",
+  "USER_MFA_RESET",
+  "SETTINGS_CHANGE",
+] as const;
+export type AdminAction = (typeof ADMIN_ACTIONS)[number];
+const isAdminAction = (t: string): t is AdminAction =>
+  (ADMIN_ACTIONS as readonly string[]).includes(t);
 // A two-person rule: the requester plus one other administrator.
-export const ACCOUNT_REQUIRED_APPROVALS = 1;
+export const ADMIN_REQUIRED_APPROVALS = 1;
 
 const REQUEST_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -80,6 +90,12 @@ const RESOLVERS: Partial<Record<string, Resolver>> = {
     ),
   USER_MFA_RESET: (request, tx) =>
     executeMfaReset(request.resourceId, request.requestedById, tx),
+  SETTINGS_CHANGE: (request, tx) =>
+    executeSettingsChange(
+      request.requestedById,
+      request.payload as unknown as SettingsChangePayload,
+      tx,
+    ),
 };
 
 export async function requestApproval(params: {
@@ -101,6 +117,11 @@ export async function requestApproval(params: {
   // Shown to approvers in their notification, e.g. "Reschedule Board 2026".
   summary?: string;
 }): Promise<ApprovalRequestDto> {
+  // An election made before the minimum was raised still needs the minimum.
+  const requiredApprovals = Math.max(
+    params.requiredApprovals,
+    (await getSettings()).minimumApprovals,
+  );
   const expiredIds = await approvalsRepository.expireStaleRequests(
     params.electionId,
     params.actionType,
@@ -137,7 +158,7 @@ export async function requestApproval(params: {
     resourceId: params.electionId,
     electionId: params.electionId,
     requestedById: params.requestedById,
-    requiredApprovals: params.requiredApprovals,
+    requiredApprovals,
     payload: params.payload as Prisma.InputJsonValue | undefined,
     expiresAt: new Date(Date.now() + REQUEST_EXPIRY_MS),
   });
@@ -152,7 +173,7 @@ export async function requestApproval(params: {
     metadata: {
       approvalRequestId: request.id,
       actionType: params.actionType,
-      requiredApprovals: params.requiredApprovals,
+      requiredApprovals,
     },
   });
 
@@ -160,7 +181,7 @@ export async function requestApproval(params: {
   notifyApprovers(params.requestedById, {
     type: "APPROVAL_REQUESTED",
     title: "Approval needed",
-    message: `${params.summary ?? params.actionType.toLowerCase().replace(/_/g, " ")}: ${params.requiredApprovals} approval${params.requiredApprovals === 1 ? "" : "s"} needed.`,
+    message: `${params.summary ?? params.actionType.toLowerCase().replace(/_/g, " ")}: ${requiredApprovals} approval${requiredApprovals === 1 ? "" : "s"} needed.`,
     electionId: params.electionId,
   }).catch(() => {});
 
@@ -169,32 +190,38 @@ export async function requestApproval(params: {
 
 // Same machinery as election requests, for a change to one person's account.
 // The payload names the person so approvers can see who it is about.
-export async function requestAccountApproval(params: {
-  actionType: AccountAction;
-  userId: string;
+// Same machinery as election requests, for a change to one person's account
+// (resourceType "User") or to the system settings ("Settings"). The payload
+// says what is being changed so approvers can see it.
+export async function requestAdminApproval(params: {
+  actionType: AdminAction;
+  resourceType: "User" | "Settings";
+  resourceId: string;
   requestedById: string;
   payload: Record<string, unknown>;
   summary: string;
 }): Promise<ApprovalRequestDto> {
   if (
     await approvalsRepository.findPendingForResource(
-      "User",
-      params.userId,
+      params.resourceType,
+      params.resourceId,
       params.actionType,
     )
   ) {
     throw new ConflictError(
-      "A request like this is already waiting for approval for this person. It must be decided, or expire, before a new one can be made.",
+      params.resourceType === "User"
+        ? "A request like this is already waiting for approval for this person. It must be decided, or expire, before a new one can be made."
+        : "A settings change is already waiting for approval. It must be decided, or expire, before a new one can be made.",
     );
   }
 
   const request = await approvalsRepository.createRequest({
     actionType: params.actionType,
-    resourceType: "User",
-    resourceId: params.userId,
+    resourceType: params.resourceType,
+    resourceId: params.resourceId,
     electionId: null,
     requestedById: params.requestedById,
-    requiredApprovals: ACCOUNT_REQUIRED_APPROVALS,
+    requiredApprovals: ADMIN_REQUIRED_APPROVALS,
     payload: params.payload as Prisma.InputJsonValue,
     expiresAt: new Date(Date.now() + REQUEST_EXPIRY_MS),
   });
@@ -202,17 +229,17 @@ export async function requestAccountApproval(params: {
   await writeAuditLog({
     actorId: params.requestedById,
     action: "APPROVAL_REQUESTED",
-    resourceType: "User",
-    resourceId: params.userId,
+    resourceType: params.resourceType,
+    resourceId: params.resourceId,
     outcome: "SUCCESS",
     metadata: {
       approvalRequestId: request.id,
       actionType: params.actionType,
-      requiredApprovals: ACCOUNT_REQUIRED_APPROVALS,
+      requiredApprovals: ADMIN_REQUIRED_APPROVALS,
     },
   });
 
-  notifyAdministrators([params.requestedById, params.userId], {
+  notifyAdministrators([params.requestedById, params.resourceId], {
     type: "APPROVAL_REQUESTED",
     title: "Approval needed",
     message: `${params.summary}: needs approval from another administrator.`,
@@ -220,7 +247,6 @@ export async function requestAccountApproval(params: {
 
   return toApprovalRequestDto(request, { approveCount: 0, rejectCount: 0 });
 }
-
 export async function getById(id: string): Promise<ApprovalRequestDto> {
   const request = await approvalsRepository.findRequestWithDetails(id);
   if (!request) throw new NotFoundError("Approval request");
@@ -279,7 +305,7 @@ export async function decide(
       "You cannot decide on a request you created yourself.",
     );
   }
-  if (isAccountAction(request.actionType)) {
+  if (isAdminAction(request.actionType)) {
     if (request.resourceId === approverId) {
       throw new ForbiddenError(
         "You cannot decide on a request about your own account.",
@@ -291,7 +317,7 @@ export async function decide(
     });
     if (approver?.role !== "ELECTION_ADMINISTRATOR") {
       throw new ForbiddenError(
-        "Only an election administrator can decide on changes to accounts.",
+        "Only an election administrator can decide on changes to accounts or settings.",
       );
     }
   }
@@ -404,6 +430,7 @@ const ACTION_LABEL: Record<string, string> = {
   RESULT_PUBLICATION: "publish the results",
   USER_ROLE_CHANGE: "change a staff role",
   USER_MFA_RESET: "reset two-factor sign-in",
+  SETTINGS_CHANGE: "change the system settings",
 };
 
 async function tellRequester(

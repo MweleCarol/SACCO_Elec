@@ -1,4 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
+import { getSettings } from "../settings/settings.service";
 import { env } from "../../config/env";
 import { AppError } from "../../shared/errors/AppError";
 import { logger } from "../../config/logger";
@@ -24,33 +25,44 @@ function buildContext(data: {
   electionCounts: Record<string, number>;
   auditOutcomes: Record<string, number>;
   openInsights: Record<string, number>;
-  recentInsights: { eventType: string; riskLevel: string | null; recommendation: string; createdAt: Date }[];
+  recentInsights: {
+    eventType: string;
+    riskLevel: string | null;
+    recommendation: string;
+    createdAt: Date;
+  }[];
 }): string {
   return [
     `Elections by status: ${JSON.stringify(data.electionCounts)}`,
     `Audit outcomes in the last 7 days: ${JSON.stringify(data.auditOutcomes)}`,
     `Unacknowledged governance insights by risk level: ${JSON.stringify(data.openInsights)}`,
-    `Most recent unacknowledged insights: ${data.recentInsights
-      .map((i) => `[${i.riskLevel ?? "N/A"}] ${i.eventType}: ${i.recommendation} (${i.createdAt.toISOString()})`)
-      .join("; ") || "none"}`,
+    `Most recent unacknowledged insights: ${
+      data.recentInsights
+        .map(
+          (i) =>
+            `[${i.riskLevel ?? "N/A"}] ${i.eventType}: ${i.recommendation} (${i.createdAt.toISOString()})`,
+        )
+        .join("; ") || "none"
+    }`,
   ].join("\n");
 }
 
 // Models sometimes emit Markdown even when told not to, so strip it as a safety net.
 function toPlainText(text: string): string {
   return text
-    .replace(/\*\*(.+?)\*\*/g, "$1")   // **bold**
-    .replace(/__(.+?)__/g, "$1")       // __bold__
-    .replace(/^\s*[*-]\s+/gm, "- ")    // "* item" or "- item" -> "- item"
-    .replace(/^#{1,6}\s+/gm, "")       // # headings
-    .replace(/`([^`]+)`/g, "$1")       // `code`
-    .replace(/\*(.+?)\*/g, "$1")       // *italics*
+    .replace(/\*\*(.+?)\*\*/g, "$1") // **bold**
+    .replace(/__(.+?)__/g, "$1") // __bold__
+    .replace(/^\s*[*-]\s+/gm, "- ") // "* item" or "- item" -> "- item"
+    .replace(/^#{1,6}\s+/gm, "") // # headings
+    .replace(/`([^`]+)`/g, "$1") // `code`
+    .replace(/\*(.+?)\*/g, "$1") // *italics*
     .trim();
 }
 
 const STATUS_FOR_MEMBERS: Record<string, string> = {
   APPROVED: "announced (applications for candidates may be open)",
-  SCHEDULED: "scheduled (applications for candidates may be open; voting not started)",
+  SCHEDULED:
+    "scheduled (applications for candidates may be open; voting not started)",
   ACTIVE: "voting is open now",
   CLOSED: "voting has closed; results not yet published",
   RESULTS_PUBLISHED: "results published",
@@ -58,7 +70,11 @@ const STATUS_FOR_MEMBERS: Record<string, string> = {
 };
 
 const nairobi = (d: Date) =>
-  d.toLocaleString("en-KE", { timeZone: "Africa/Nairobi", dateStyle: "medium", timeStyle: "short" });
+  d.toLocaleString("en-KE", {
+    timeZone: "Africa/Nairobi",
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
 
 // How SEVS works, from a member's point of view. Every statement here is true
 // of the system as built; the assistant answers from this and nothing else.
@@ -91,20 +107,27 @@ Rules you must follow:
 
 function buildMemberContext(
   now: Date,
-  elections: Awaited<ReturnType<typeof repo.getMemberVisibleElectionSummaries>>
+  elections: Awaited<ReturnType<typeof repo.getMemberVisibleElectionSummaries>>,
 ): string {
   const list = elections.length
     ? elections
         .map((e) => {
           const positions = e.positions
-            .map((p) => `    - ${p.name}: ${p.candidates.map((c) => c.displayName).join(", ") || "no approved candidates yet"}`)
+            .map(
+              (p) =>
+                `    - ${p.name}: ${p.candidates.map((c) => c.displayName).join(", ") || "no approved candidates yet"}`,
+            )
             .join("\n");
           return [
             `- ${e.name}`,
             `  Status: ${STATUS_FOR_MEMBERS[e.status] ?? e.status.toLowerCase()}`,
             `  Voting opens: ${nairobi(e.startDate)}; voting closes: ${nairobi(e.endDate)} (Kenya time)`,
-            e.resultsPublishedAt ? `  Results published: ${nairobi(e.resultsPublishedAt)}` : null,
-            positions ? `  Positions and approved candidates:\n${positions}` : "  Positions: none listed yet",
+            e.resultsPublishedAt
+              ? `  Results published: ${nairobi(e.resultsPublishedAt)}`
+              : null,
+            positions
+              ? `  Positions and approved candidates:\n${positions}`
+              : "  Positions: none listed yet",
           ]
             .filter(Boolean)
             .join("\n");
@@ -116,19 +139,34 @@ function buildMemberContext(
 
 // One place that talks to the model. The data snapshot goes in the system
 // instruction; the conversation goes in as turns, so follow-ups make sense.
-async function generate(label: "Copilot" | "Help Assistant", systemInstruction: string, history: ChatTurn[], question: string) {
+async function generate(
+  label: "Copilot" | "Help Assistant",
+  systemInstruction: string,
+  history: ChatTurn[],
+  question: string,
+) {
   if (!env.GEMINI_API_KEY) {
-    throw new AppError(`The ${label} is not set up yet. An administrator needs to add the AI key on the server.`, 503);
+    throw new AppError(
+      `The ${label} is not set up yet. An administrator needs to add the AI key on the server.`,
+      503,
+    );
   }
   const ai = new GoogleGenAI({ apiKey: env.GEMINI_API_KEY });
   const contents = [
-    ...history.map((t) => ({ role: t.role === "user" ? "user" : "model", parts: [{ text: t.text }] })),
+    ...history.map((t) => ({
+      role: t.role === "user" ? "user" : "model",
+      parts: [{ text: t.text }],
+    })),
     { role: "user", parts: [{ text: question }] },
   ];
 
   let answer: string;
   try {
-    const response = await ai.models.generateContent({ model: env.GEMINI_MODEL, contents, config: { systemInstruction } });
+    const response = await ai.models.generateContent({
+      model: env.GEMINI_MODEL,
+      contents,
+      config: { systemInstruction },
+    });
     answer = toPlainText(response.text ?? "");
   } catch (err) {
     // Full detail goes to the server log only; the client gets a generic message.
@@ -136,36 +174,79 @@ async function generate(label: "Copilot" | "Help Assistant", systemInstruction: 
       model: env.GEMINI_MODEL,
       message: err instanceof Error ? err.message : String(err),
     });
-    throw new AppError(`The ${label} is temporarily unavailable. Please try again later.`, 503);
+    throw new AppError(
+      `The ${label} is temporarily unavailable. Please try again later.`,
+      503,
+    );
   }
-  if (!answer) throw new AppError(`The ${label} returned an empty response. Please try again.`, 502);
+  if (!answer)
+    throw new AppError(
+      `The ${label} returned an empty response. Please try again.`,
+      502,
+    );
   return answer;
 }
 
 // Staff: officers and administrators.
-export async function askCopilot(question: string, history: ChatTurn[] = []): Promise<CopilotResponseDto> {
+export async function askCopilot(
+  question: string,
+  history: ChatTurn[] = [],
+): Promise<CopilotResponseDto> {
+  if (!(await getSettings()).staffCopilotEnabled) {
+    throw new AppError(
+      "The Copilot has been turned off by an administrator.",
+      503,
+    );
+  }
   const since = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
-  const [electionCounts, auditOutcomes, openInsights, recentInsights] = await Promise.all([
-    repo.getElectionCountsByStatus(),
-    repo.getRecentAuditOutcomeCounts(since),
-    repo.getOpenInsightCountsByRisk(),
-    repo.getRecentUnacknowledgedInsights(5),
-  ]);
-  const context = buildContext({ electionCounts, auditOutcomes, openInsights, recentInsights });
-  const answer = await generate("Copilot", `${SYSTEM_PROMPT}\n\nOperational data snapshot:\n${context}`, history, question);
+  const [electionCounts, auditOutcomes, openInsights, recentInsights] =
+    await Promise.all([
+      repo.getElectionCountsByStatus(),
+      repo.getRecentAuditOutcomeCounts(since),
+      repo.getOpenInsightCountsByRisk(),
+      repo.getRecentUnacknowledgedInsights(5),
+    ]);
+  const context = buildContext({
+    electionCounts,
+    auditOutcomes,
+    openInsights,
+    recentInsights,
+  });
+  const answer = await generate(
+    "Copilot",
+    `${SYSTEM_PROMPT}\n\nOperational data snapshot:\n${context}`,
+    history,
+    question,
+  );
   return {
     answer,
-    disclaimer: "This response is advisory only, generated from permitted operational data. It has no access to ballot contents and cannot determine election outcomes.",
+    disclaimer:
+      "This response is advisory only, generated from permitted operational data. It has no access to ballot contents and cannot determine election outcomes.",
   };
 }
 
 // Members: help with using SEVS, from public information only.
-export async function askAssistant(question: string, history: ChatTurn[] = []): Promise<CopilotResponseDto> {
+export async function askAssistant(
+  question: string,
+  history: ChatTurn[] = [],
+): Promise<CopilotResponseDto> {
+  if (!(await getSettings()).memberAssistantEnabled) {
+    throw new AppError(
+      "The help assistant has been turned off by an administrator.",
+      503,
+    );
+  }
   const elections = await repo.getMemberVisibleElectionSummaries();
   const context = buildMemberContext(new Date(), elections);
-  const answer = await generate("Help Assistant", `${MEMBER_SYSTEM_PROMPT}\n\n${context}`, history, question);
+  const answer = await generate(
+    "Help Assistant",
+    `${MEMBER_SYSTEM_PROMPT}\n\n${context}`,
+    history,
+    question,
+  );
   return {
     answer,
-    disclaimer: "AI-generated help based on public election information. It cannot see votes and does not recommend candidates. Check important details on the election page.",
+    disclaimer:
+      "AI-generated help based on public election information. It cannot see votes and does not recommend candidates. Check important details on the election page.",
   };
 }
