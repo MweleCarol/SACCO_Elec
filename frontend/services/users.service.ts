@@ -1,5 +1,6 @@
 import { api } from "@/services/api/axios";
 import type {
+  AccountSummary,
   ApiSuccess,
   ApprovalRequest,
   CreatedStaffAccount,
@@ -72,5 +73,11 @@ export async function requestMfaReset(
     `/users/${userId}/mfa-reset`,
     { reason },
   );
+  return res.data.data;
+}
+
+// Counts for the administrator's dashboard, in one request.
+export async function getAccountSummary(): Promise<AccountSummary> {
+  const res = await api.get<ApiSuccess<AccountSummary>>("/users/summary");
   return res.data.data;
 }

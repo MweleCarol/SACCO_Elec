@@ -383,6 +383,12 @@ export interface CreatedStaffAccount {
   temporaryPassword: string;
 }
 
+export interface AccountSummary {
+  members: { total: number; active: number; pendingActivation: number; suspended: number; deactivated: number };
+  staffWaitingForApproval: number;
+  suspended: number;
+}
+
 // ---------- Membership sync ----------
 export interface MemberRecordInput {
   membershipNumber: string;
