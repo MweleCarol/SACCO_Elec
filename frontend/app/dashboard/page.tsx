@@ -41,7 +41,7 @@ export default function DashboardPage() {
     <>
       <Topbar title="Dashboard" subtitle={subtitle} />
       {member.role === "MEMBER" && <VoterDashboard user={member} />}
-      {member.role === "ELECTION_OFFICER" && <ElectionOfficerDashboard user={member} />}
+      {member.role === "ELECTION_OFFICER" && <ElectionOfficerDashboard />}
       {member.role === "ELECTION_ADMINISTRATOR" && <ElectionAdministratorDashboard />}
       {member.role === "AUDITOR" && <AuditorDashboard user={member} />}
     </>

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { Bar, BarChart, CartesianGrid, LabelList, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { Election, Turnout } from "@/types/api";
+import { formatDateTime } from "@/lib/electionStatus";
 
 // Charts on the administrator's dashboard. Each is a single measure, so one
 // hue, no legend box (the heading names it), value labels on the bars, and a
@@ -163,5 +164,48 @@ export function TurnoutChart({ rows }: { rows: { election: Election; turnout?: T
         </table>
       </details>
     </>
+  );
+}
+
+// ---- Turnout so far, for elections where voting is open (meters) ----
+// One meter per election rather than a chart: each is a single share of a
+// known whole, read on its own. Numbers are written next to each bar.
+export function LiveTurnoutMeters({ rows }: { rows: { election: Election; turnout?: Turnout }[] }) {
+  if (rows.length === 0) return <p className="mt-3 text-sm text-[var(--sevs-text-body)]">No election is open for voting right now.</p>;
+  return (
+    <ul className="mt-3 space-y-4">
+      {rows.map(({ election: e, turnout: t }) => {
+        const pct = t?.turnoutPercent ?? null;
+        return (
+          <li key={e.id}>
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 text-sm">
+              <Link href={`/results/${e.id}`} className="min-w-0 truncate font-semibold text-[var(--sevs-navy)] hover:underline">{e.name}</Link>
+              <span className="text-[var(--sevs-text-body)]">
+                {t ? (
+                  <>
+                    <strong>{n(t.votesCast)}</strong>
+                    {t.eligibleVoters !== null && <> of {n(t.eligibleVoters)}</>} voted{pct !== null && <> · <strong>{pct}%</strong></>}
+                  </>
+                ) : (
+                  "Loading…"
+                )}
+              </span>
+            </div>
+            <div
+              role="progressbar"
+              aria-label={`Turnout so far: ${e.name}`}
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={pct ?? 0}
+              aria-valuetext={t ? `${n(t.votesCast)} voted${pct !== null ? `, ${pct}%` : ""}` : "Loading"}
+              className="mt-1.5 h-2.5 w-full overflow-hidden rounded-full bg-gray-100"
+            >
+              <div className="h-full rounded-full" style={{ width: `${Math.min(pct ?? 0, 100)}%`, background: BLUE }} />
+            </div>
+            <p className="mt-1 text-xs text-[var(--sevs-text-muted)]">Closes {formatDateTime(e.endDate)}</p>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
