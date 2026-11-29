@@ -377,6 +377,44 @@ export interface CreatedStaffAccount {
   approvalRequest: ApprovalRequest;
   temporaryPassword: string;
 }
+
+// ---------- Membership sync ----------
+export interface MemberRecordInput {
+  membershipNumber: string;
+  fullName: string;
+  branch: string;
+  email?: string;
+  nationalId?: string;
+  membershipStatus?: MembershipStatus;
+}
+export interface SyncRow {
+  membershipNumber: string;
+  fullName: string;
+  outcome: "created" | "updated" | "unchanged" | "failed";
+  changes?: ("fullName" | "nationalId" | "branch" | "membershipStatus")[];
+  reason?: string;
+}
+export interface SyncResult {
+  dryRun: boolean;
+  recordsProcessed: number;
+  recordsCreated: number;
+  recordsUpdated: number;
+  recordsUnchanged: number;
+  recordsFailed: number;
+  errors: { membershipNumber: string; reason: string }[];
+  rows?: SyncRow[]; // dry run only
+}
+export interface SyncRun {
+  id: string;
+  ranAt: string;
+  ranBy: string | null;
+  recordsProcessed: number;
+  recordsCreated: number;
+  recordsUpdated: number;
+  recordsUnchanged: number | null;
+  recordsFailed: number;
+  errors: { membershipNumber: string; reason: string }[];
+}
 export interface ElectionList {
   elections: Election[];
   pagination: Pagination;
