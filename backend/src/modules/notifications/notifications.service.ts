@@ -52,14 +52,36 @@ export async function notifyRole(
 // except the person who made the request: they cannot approve their own.
 export async function notifyApprovers(
   excludeUserId: string,
-  data: { type: NotificationType; title: string; message: string; electionId?: string }
+  data: {
+    type: NotificationType;
+    title: string;
+    message: string;
+    electionId?: string;
+  },
 ): Promise<void> {
   const [officers, admins] = await Promise.all([
     notificationsRepository.findActiveUserIdsByRole("ELECTION_OFFICER"),
     notificationsRepository.findActiveUserIdsByRole("ELECTION_ADMINISTRATOR"),
   ]);
-  const ids = [...officers, ...admins].map((u) => u.id).filter((id) => id !== excludeUserId);
+  const ids = [...officers, ...admins]
+    .map((u) => u.id)
+    .filter((id) => id !== excludeUserId);
   await notify(ids, data);
+}
+
+// Account requests (staff roles, 2FA resets) are decided by administrators
+// only. The requester and the person concerned are left out.
+export async function notifyAdministrators(
+  excludeUserIds: string[],
+  data: { type: NotificationType; title: string; message: string },
+): Promise<void> {
+  const admins = await notificationsRepository.findActiveUserIdsByRole(
+    "ELECTION_ADMINISTRATOR",
+  );
+  await notify(
+    admins.map((u) => u.id).filter((id) => !excludeUserIds.includes(id)),
+    data,
+  );
 }
 
 export async function listForUser(

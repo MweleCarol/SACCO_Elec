@@ -3,37 +3,91 @@ import { prisma } from "../../config/prisma";
 import { NotFoundError } from "../../shared/errors/NotFoundError";
 import { ForbiddenError } from "../../shared/errors/ForbiddenError";
 import { ConflictError } from "../../shared/errors/ConflictError";
-import { writeAuditLog, writeAuditLogInTransaction } from "../audit/audit.service";
-import { notify, notifyApprovers } from "../notifications/notifications.service";
+import {
+  writeAuditLog,
+  writeAuditLogInTransaction,
+} from "../audit/audit.service";
+import {
+  notify,
+  notifyAdministrators,
+  notifyApprovers,
+} from "../notifications/notifications.service";
 import * as approvalsRepository from "./approvals.repository";
-import { toApprovalRequestDto, toApprovalRequestDetailDto, ApprovalRequestDto } from "./approvals.dto";
+import {
+  toApprovalRequestDto,
+  toApprovalRequestDetailDto,
+  ApprovalRequestDto,
+} from "./approvals.dto";
 import { DecisionInput, ListApprovalRequestsQuery } from "./approvals.schema";
-import { executeActivation, executeCancellation, executeReschedule } from "../elections/elections.service";
+import {
+  executeActivation,
+  executeCancellation,
+  executeReschedule,
+} from "../elections/elections.service";
 import { executePublish } from "../results/results.service";
+import {
+  executeMfaReset,
+  executeRoleChange,
+  RoleChangePayload,
+} from "../users/users.service";
+
+// Requests about a person's account rather than an election. Only another
+// administrator may decide them, never the requester or the person concerned.
+export const ACCOUNT_ACTIONS = ["USER_ROLE_CHANGE", "USER_MFA_RESET"] as const;
+export type AccountAction = (typeof ACCOUNT_ACTIONS)[number];
+const isAccountAction = (t: string): t is AccountAction =>
+  (ACCOUNT_ACTIONS as readonly string[]).includes(t);
+// A two-person rule: the requester plus one other administrator.
+export const ACCOUNT_REQUIRED_APPROVALS = 1;
 
 const REQUEST_EXPIRY_MS = 7 * 24 * 60 * 60 * 1000;
 
 // A resolver runs INSIDE the resolution transaction. It may return a callback
 // that runs only after that transaction commits (used for notifications).
 type PostCommitHook = () => void;
-type Resolver = (request: ApprovalRequest, tx: Prisma.TransactionClient) => Promise<PostCommitHook | undefined>;
+type Resolver = (
+  request: ApprovalRequest,
+  tx: Prisma.TransactionClient,
+) => Promise<PostCommitHook | undefined>;
 
 // What happens once a request is APPROVED. Deliberately Partial: action types
 // with no resolver yet must fail loudly, not silently do nothing.
 const RESOLVERS: Partial<Record<string, Resolver>> = {
-  ELECTION_ACTIVATION: (request, tx) => executeActivation(request.resourceId, request.requestedById, tx),
+  ELECTION_ACTIVATION: (request, tx) =>
+    executeActivation(request.resourceId, request.requestedById, tx),
   ELECTION_CANCELLATION: (request, tx) =>
-    executeCancellation(request.resourceId, request.requestedById, (request.payload as { reason: string }).reason, tx),
+    executeCancellation(
+      request.resourceId,
+      request.requestedById,
+      (request.payload as { reason: string }).reason,
+      tx,
+    ),
   ELECTION_RESCHEDULE: (request, tx) =>
     executeReschedule(
-      request.resourceId, request.requestedById,
-      request.payload as { startDate: string; endDate: string }, tx
+      request.resourceId,
+      request.requestedById,
+      request.payload as { startDate: string; endDate: string },
+      tx,
     ),
-  RESULT_PUBLICATION: (request, tx) => executePublish(request.resourceId, request.requestedById, tx),
+  RESULT_PUBLICATION: (request, tx) =>
+    executePublish(request.resourceId, request.requestedById, tx),
+  USER_ROLE_CHANGE: (request, tx) =>
+    executeRoleChange(
+      request.resourceId,
+      request.requestedById,
+      request.payload as unknown as RoleChangePayload,
+      tx,
+    ),
+  USER_MFA_RESET: (request, tx) =>
+    executeMfaReset(request.resourceId, request.requestedById, tx),
 };
 
 export async function requestApproval(params: {
-  actionType: "ELECTION_ACTIVATION" | "ELECTION_CANCELLATION" | "ELECTION_RESCHEDULE" | "RESULT_PUBLICATION";
+  actionType:
+    | "ELECTION_ACTIVATION"
+    | "ELECTION_CANCELLATION"
+    | "ELECTION_RESCHEDULE"
+    | "RESULT_PUBLICATION";
   electionId: string;
   requestedById: string;
   requiredApprovals: number;
@@ -47,19 +101,29 @@ export async function requestApproval(params: {
   // Shown to approvers in their notification, e.g. "Reschedule Board 2026".
   summary?: string;
 }): Promise<ApprovalRequestDto> {
-  const expiredIds = await approvalsRepository.expireStaleRequests(params.electionId, params.actionType);
+  const expiredIds = await approvalsRepository.expireStaleRequests(
+    params.electionId,
+    params.actionType,
+  );
   for (const id of expiredIds) {
     await writeAuditLog({
-      actorId: null, action: "APPROVAL_EXPIRED", resourceType: "Election",
-      resourceId: params.electionId, electionId: params.electionId, outcome: "SUCCESS",
+      actorId: null,
+      action: "APPROVAL_EXPIRED",
+      resourceType: "Election",
+      resourceId: params.electionId,
+      electionId: params.electionId,
+      outcome: "SUCCESS",
       metadata: { approvalRequestId: id, actionType: params.actionType },
     });
   }
 
-  const existing = await approvalsRepository.findPendingRequest(params.electionId, params.actionType);
+  const existing = await approvalsRepository.findPendingRequest(
+    params.electionId,
+    params.actionType,
+  );
   if (existing && params.ifPending === "conflict") {
     throw new ConflictError(
-      "A request like this is already waiting for approval for this election. It must be decided, or expire, before a new one can be made."
+      "A request like this is already waiting for approval for this election. It must be decided, or expire, before a new one can be made.",
     );
   }
   if (existing) {
@@ -79,10 +143,16 @@ export async function requestApproval(params: {
   });
 
   await writeAuditLog({
-    actorId: params.requestedById, action: "APPROVAL_REQUESTED", resourceType: "Election",
-    resourceId: params.electionId, electionId: params.electionId, outcome: "SUCCESS",
+    actorId: params.requestedById,
+    action: "APPROVAL_REQUESTED",
+    resourceType: "Election",
+    resourceId: params.electionId,
+    electionId: params.electionId,
+    outcome: "SUCCESS",
     metadata: {
-      approvalRequestId: request.id, actionType: params.actionType, requiredApprovals: params.requiredApprovals,
+      approvalRequestId: request.id,
+      actionType: params.actionType,
+      requiredApprovals: params.requiredApprovals,
     },
   });
 
@@ -92,6 +162,60 @@ export async function requestApproval(params: {
     title: "Approval needed",
     message: `${params.summary ?? params.actionType.toLowerCase().replace(/_/g, " ")}: ${params.requiredApprovals} approval${params.requiredApprovals === 1 ? "" : "s"} needed.`,
     electionId: params.electionId,
+  }).catch(() => {});
+
+  return toApprovalRequestDto(request, { approveCount: 0, rejectCount: 0 });
+}
+
+// Same machinery as election requests, for a change to one person's account.
+// The payload names the person so approvers can see who it is about.
+export async function requestAccountApproval(params: {
+  actionType: AccountAction;
+  userId: string;
+  requestedById: string;
+  payload: Record<string, unknown>;
+  summary: string;
+}): Promise<ApprovalRequestDto> {
+  if (
+    await approvalsRepository.findPendingForResource(
+      "User",
+      params.userId,
+      params.actionType,
+    )
+  ) {
+    throw new ConflictError(
+      "A request like this is already waiting for approval for this person. It must be decided, or expire, before a new one can be made.",
+    );
+  }
+
+  const request = await approvalsRepository.createRequest({
+    actionType: params.actionType,
+    resourceType: "User",
+    resourceId: params.userId,
+    electionId: null,
+    requestedById: params.requestedById,
+    requiredApprovals: ACCOUNT_REQUIRED_APPROVALS,
+    payload: params.payload as Prisma.InputJsonValue,
+    expiresAt: new Date(Date.now() + REQUEST_EXPIRY_MS),
+  });
+
+  await writeAuditLog({
+    actorId: params.requestedById,
+    action: "APPROVAL_REQUESTED",
+    resourceType: "User",
+    resourceId: params.userId,
+    outcome: "SUCCESS",
+    metadata: {
+      approvalRequestId: request.id,
+      actionType: params.actionType,
+      requiredApprovals: ACCOUNT_REQUIRED_APPROVALS,
+    },
+  });
+
+  notifyAdministrators([params.requestedById, params.userId], {
+    type: "APPROVAL_REQUESTED",
+    title: "Approval needed",
+    message: `${params.summary}: needs approval from another administrator.`,
   }).catch(() => {});
 
   return toApprovalRequestDto(request, { approveCount: 0, rejectCount: 0 });
@@ -107,40 +231,86 @@ export async function list(query: ListApprovalRequestsQuery) {
   const [requests, totalCount] = await approvalsRepository.listRequests(query);
   return {
     requests: requests.map(toApprovalRequestDetailDto),
-    pagination: { page: query.page, pageSize: query.pageSize, totalCount, totalPages: Math.ceil(totalCount / query.pageSize) },
+    pagination: {
+      page: query.page,
+      pageSize: query.pageSize,
+      totalCount,
+      totalPages: Math.ceil(totalCount / query.pageSize),
+    },
   };
 }
 
 export async function decide(
-  approverId: string, requestId: string, input: DecisionInput
+  approverId: string,
+  requestId: string,
+  input: DecisionInput,
 ): Promise<ApprovalRequestDto> {
   const request = await approvalsRepository.findRequestById(requestId);
   if (!request) throw new NotFoundError("Approval request");
 
   if (request.status !== "PENDING") {
-    throw new ConflictError(`This request has already been resolved (${request.status}).`);
+    throw new ConflictError(
+      `This request has already been resolved (${request.status}).`,
+    );
   }
   if (request.expiresAt <= new Date()) {
     // Record the expiry so the request stops showing as PENDING. The action
     // can be requested again, which creates a fresh request.
     if (await approvalsRepository.markExpired(request.id)) {
       await writeAuditLog({
-        actorId: null, action: "APPROVAL_EXPIRED", resourceType: "Election",
-        resourceId: request.resourceId, electionId: request.electionId ?? undefined, outcome: "SUCCESS",
-        metadata: { approvalRequestId: request.id, actionType: request.actionType },
+        actorId: null,
+        action: "APPROVAL_EXPIRED",
+        resourceType: request.resourceType,
+        resourceId: request.resourceId,
+        electionId: request.electionId ?? undefined,
+        outcome: "SUCCESS",
+        metadata: {
+          approvalRequestId: request.id,
+          actionType: request.actionType,
+        },
       });
     }
-    throw new ConflictError("This approval request has expired. Request the action again to start a new approval.");
+    throw new ConflictError(
+      "This approval request has expired. Request the action again to start a new approval.",
+    );
   }
   if (request.requestedById === approverId) {
-    throw new ForbiddenError("You cannot decide on a request you created yourself.");
+    throw new ForbiddenError(
+      "You cannot decide on a request you created yourself.",
+    );
+  }
+  if (isAccountAction(request.actionType)) {
+    if (request.resourceId === approverId) {
+      throw new ForbiddenError(
+        "You cannot decide on a request about your own account.",
+      );
+    }
+    const approver = await prisma.user.findUnique({
+      where: { id: approverId },
+      select: { role: true },
+    });
+    if (approver?.role !== "ELECTION_ADMINISTRATOR") {
+      throw new ForbiddenError(
+        "Only an election administrator can decide on changes to accounts.",
+      );
+    }
   }
 
   try {
-    await approvalsRepository.castDecision(requestId, approverId, input.decision, input.comment);
+    await approvalsRepository.castDecision(
+      requestId,
+      approverId,
+      input.decision,
+      input.comment,
+    );
   } catch (err) {
-    if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-      throw new ConflictError("You have already cast a decision on this request.");
+    if (
+      err instanceof Prisma.PrismaClientKnownRequestError &&
+      err.code === "P2002"
+    ) {
+      throw new ConflictError(
+        "You have already cast a decision on this request.",
+      );
     }
     throw err;
   }
@@ -148,9 +318,17 @@ export async function decide(
   const tally = await approvalsRepository.getTally(requestId);
 
   await writeAuditLog({
-    actorId: approverId, action: "APPROVAL_DECIDED", resourceType: "Election",
-    resourceId: request.resourceId, electionId: request.electionId ?? undefined, outcome: "SUCCESS",
-    metadata: { approvalRequestId: requestId, decision: input.decision, ...tally },
+    actorId: approverId,
+    action: "APPROVAL_DECIDED",
+    resourceType: request.resourceType,
+    resourceId: request.resourceId,
+    electionId: request.electionId ?? undefined,
+    outcome: "SUCCESS",
+    metadata: {
+      approvalRequestId: requestId,
+      decision: input.decision,
+      ...tally,
+    },
   });
 
   // Veto: a single REJECT resolves immediately regardless of approve count.
@@ -166,12 +344,18 @@ export async function decide(
 }
 
 async function resolveAndDispatch(
-  request: ApprovalRequest, finalStatus: "APPROVED" | "REJECTED", tally: { approveCount: number; rejectCount: number }
+  request: ApprovalRequest,
+  finalStatus: "APPROVED" | "REJECTED",
+  tally: { approveCount: number; rejectCount: number },
 ): Promise<ApprovalRequestDto> {
   // FAIL-CLOSED: the claim, the election change, markExecuted and the audit
   // rows all commit together or not at all.
   const outcome = await prisma.$transaction(async (tx) => {
-    const claimed = await approvalsRepository.claimResolution(request.id, finalStatus, tx);
+    const claimed = await approvalsRepository.claimResolution(
+      request.id,
+      finalStatus,
+      tx,
+    );
     if (!claimed) return { claimed: false as const }; // another decision resolved it first
 
     let afterCommit: PostCommitHook | undefined;
@@ -180,7 +364,7 @@ async function resolveAndDispatch(
       const resolver = RESOLVERS[request.actionType];
       if (!resolver) {
         throw new Error(
-          `No resolver registered for actionType '${request.actionType}' — this request type should not be able to reach quorum yet.`
+          `No resolver registered for actionType '${request.actionType}' — this request type should not be able to reach quorum yet.`,
         );
       }
       afterCommit = await resolver(request, tx);
@@ -189,9 +373,13 @@ async function resolveAndDispatch(
 
     await writeAuditLogInTransaction(tx, {
       actorId: request.requestedById,
-      action: finalStatus === "APPROVED" ? "APPROVAL_EXECUTED" : "APPROVAL_REJECTED",
-      resourceType: "Election", resourceId: request.resourceId, electionId: request.electionId ?? undefined,
-      outcome: "SUCCESS", metadata: { approvalRequestId: request.id, ...tally },
+      action:
+        finalStatus === "APPROVED" ? "APPROVAL_EXECUTED" : "APPROVAL_REJECTED",
+      resourceType: request.resourceType,
+      resourceId: request.resourceId,
+      electionId: request.electionId ?? undefined,
+      outcome: "SUCCESS",
+      metadata: { approvalRequestId: request.id, ...tally },
     });
 
     return { claimed: true as const, afterCommit };
@@ -209,22 +397,36 @@ async function resolveAndDispatch(
   const updated = await approvalsRepository.findRequestById(request.id);
   return toApprovalRequestDto(updated!, tally);
 }
-
 const ACTION_LABEL: Record<string, string> = {
   ELECTION_ACTIVATION: "open voting",
   ELECTION_RESCHEDULE: "change the voting dates",
   ELECTION_CANCELLATION: "cancel the election",
   RESULT_PUBLICATION: "publish the results",
+  USER_ROLE_CHANGE: "change a staff role",
+  USER_MFA_RESET: "reset two-factor sign-in",
 };
 
-async function tellRequester(request: ApprovalRequest, finalStatus: "APPROVED" | "REJECTED"): Promise<void> {
+async function tellRequester(
+  request: ApprovalRequest,
+  finalStatus: "APPROVED" | "REJECTED",
+): Promise<void> {
   const details = await approvalsRepository.findRequestWithDetails(request.id);
-  const what = ACTION_LABEL[request.actionType] ?? request.actionType.toLowerCase().replace(/_/g, " ");
-  const where = details?.election ? ` for "${details.election.name}"` : "";
+  const what =
+    ACTION_LABEL[request.actionType] ??
+    request.actionType.toLowerCase().replace(/_/g, " ");
+  const person = (request.payload as { fullName?: string } | null)?.fullName;
+  const where = details?.election
+    ? ` for "${details.election.name}"`
+    : person
+      ? ` for ${person}`
+      : "";
   const veto = details?.decisions.find((d) => d.decision === "REJECT");
   await notify([request.requestedById], {
     type: "APPROVAL_DECIDED",
-    title: finalStatus === "APPROVED" ? "Your request was approved" : "Your request was rejected",
+    title:
+      finalStatus === "APPROVED"
+        ? "Your request was approved"
+        : "Your request was rejected",
     message:
       finalStatus === "APPROVED"
         ? `Your request to ${what}${where} got enough approvals and has been carried out.`
@@ -235,13 +437,23 @@ async function tellRequester(request: ApprovalRequest, finalStatus: "APPROVED" |
 
 // Called by the scheduler. Marks every expired PENDING request EXPIRED so
 // approval screens stop showing requests nobody can decide any more.
-export async function expireStaleApprovalRequests(now: Date = new Date()): Promise<number> {
+export async function expireStaleApprovalRequests(
+  now: Date = new Date(),
+): Promise<number> {
   const expired = await approvalsRepository.expireAllStaleRequests(now);
   for (const request of expired) {
     await writeAuditLog({
-      actorId: null, action: "APPROVAL_EXPIRED", resourceType: "Election",
-      resourceId: request.resourceId, electionId: request.electionId ?? undefined, outcome: "SUCCESS",
-      metadata: { approvalRequestId: request.id, actionType: request.actionType, trigger: "SCHEDULED" },
+      actorId: null,
+      action: "APPROVAL_EXPIRED",
+      resourceType: request.resourceType,
+      resourceId: request.resourceId,
+      electionId: request.electionId ?? undefined,
+      outcome: "SUCCESS",
+      metadata: {
+        approvalRequestId: request.id,
+        actionType: request.actionType,
+        trigger: "SCHEDULED",
+      },
     });
   }
   return expired.length;

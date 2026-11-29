@@ -55,6 +55,8 @@ const ACCOUNTS: SeedAccount[] = [
   { key: "ELECTION_OFFICER_2", role: "ELECTION_OFFICER", email: "officer2.seed@sevs.local", fullName: "Seed Officer Two" },
   { key: "ELECTION_OFFICER_3", role: "ELECTION_OFFICER", email: "officer3.seed@sevs.local", fullName: "Seed Officer Three" },
   { key: "ELECTION_ADMINISTRATOR", role: "ELECTION_ADMINISTRATOR", email: "admin.seed@sevs.local", fullName: "Seed Administrator" },
+    // Account changes need a second administrator's approval, so there are two.
+  { key: "ELECTION_ADMINISTRATOR_2", role: "ELECTION_ADMINISTRATOR", email: "admin2.seed@sevs.local", fullName: "Seed Administrator Two" },
   { key: "AUDITOR", role: "AUDITOR", email: "auditor.seed@sevs.local", fullName: "Seed Auditor" },
 ];
 

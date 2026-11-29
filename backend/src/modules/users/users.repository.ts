@@ -18,7 +18,7 @@ export interface ListUsersFilters {
 }
 
 export async function listUsers(
-  filters: ListUsersFilters
+  filters: ListUsersFilters,
 ): Promise<{ users: User[]; totalCount: number }> {
   const where: Prisma.UserWhereInput = {
     ...(filters.role ? { role: filters.role } : {}),
@@ -28,6 +28,12 @@ export async function listUsers(
           OR: [
             { email: { contains: filters.search, mode: "insensitive" } },
             { fullName: { contains: filters.search, mode: "insensitive" } },
+            {
+              membershipNumber: {
+                contains: filters.search,
+                mode: "insensitive",
+              },
+            },
           ],
         }
       : {}),
@@ -54,14 +60,19 @@ export async function listUsers(
 // through the member-facing path just by passing extra keys.
 export function updateOwnProfile(
   userId: string,
-  data: { email?: string; phoneNumber?: string }
+  data: { email?: string; phoneNumber?: string },
 ): Promise<User> {
   return prisma.user.update({ where: { id: userId }, data });
 }
 
 export function adminUpdateUser(
   userId: string,
-  data: { email?: string; phoneNumber?: string; role?: UserRole; status?: UserStatus }
+  data: {
+    email?: string;
+    phoneNumber?: string;
+    role?: UserRole;
+    status?: UserStatus;
+  },
 ): Promise<User> {
   return prisma.user.update({ where: { id: userId }, data });
 }
@@ -78,7 +89,9 @@ export function createAdminAccount(data: {
       fullName: data.fullName,
       role: data.role,
       passwordHash: data.passwordHash,
-      status: "ACTIVE",
+      // A new staff account cannot sign in until another administrator
+      // approves it (USER_ROLE_CHANGE with newAccount).
+      status: "PENDING_ACTIVATION",
     },
   });
 }

@@ -21,7 +21,11 @@ import {
   countRecentFailedAuthAttempts,
 } from "../audit/audit.service";
 import * as authRepository from "./auth.repository";
-import { devSkipMfa, isStaffRole, mfaSetupRequired } from "../../shared/utils/mfaPolicy";
+import {
+  devSkipMfa,
+  isStaffRole,
+  mfaSetupRequired,
+} from "../../shared/utils/mfaPolicy";
 import {
   RegisterInput,
   LoginInput,
@@ -37,8 +41,6 @@ import {
   BackupCodesDto,
   ProfileDto,
 } from "./auth.dto";
-
-
 
 // ---------- Backup codes ----------
 // 8 codes of 8 characters, shown as "ABCD-EFGH". The alphabet leaves out
@@ -191,7 +193,9 @@ export async function login(
 
   if (user.status === "PENDING_ACTIVATION") {
     throw new ForbiddenError(
-      "This account has not been activated yet. Please complete registration first.",
+      isStaffRole(user.role)
+        ? "This staff account is waiting for approval by another administrator."
+        : "This account has not been activated yet. Please complete registration first.",
     );
   }
   if (user.status === "SUSPENDED" || user.status === "DEACTIVATED") {
@@ -222,8 +226,12 @@ export async function login(
     throw new AuthError(INVALID_CREDENTIALS_MESSAGE);
   }
 
-   if (user.mfaEnabled && !devSkipMfa) {
-    await writeAuditLog({ actorId: user.id, action: "LOGIN_MFA_CHALLENGE_ISSUED", outcome: "SUCCESS" });
+  if (user.mfaEnabled && !devSkipMfa) {
+    await writeAuditLog({
+      actorId: user.id,
+      action: "LOGIN_MFA_CHALLENGE_ISSUED",
+      outcome: "SUCCESS",
+    });
     return {
       result: {
         mfaRequired: true,
@@ -234,12 +242,16 @@ export async function login(
 
   const { session, rawRefreshToken } = await issueSession(user, ip);
   await writeAuditLog({
-    actorId: user.id, action: "LOGIN_SUCCESS", outcome: "SUCCESS",
+    actorId: user.id,
+    action: "LOGIN_SUCCESS",
+    outcome: "SUCCESS",
     // Recorded so a development shortcut can never pass unnoticed in the audit trail.
-    ...(user.mfaEnabled && devSkipMfa ? { metadata: { mfaSkipped: "DEV_SKIP_MFA" } } : {}),
+    ...(user.mfaEnabled && devSkipMfa
+      ? { metadata: { mfaSkipped: "DEV_SKIP_MFA" } }
+      : {}),
   });
 
-    return { result: session, rawRefreshToken };
+  return { result: session, rawRefreshToken };
 }
 
 export async function verifyMfa(
@@ -647,7 +659,7 @@ export async function getProfile(userId: string): Promise<ProfileDto> {
     backupCodesRemaining: user.mfaEnabled
       ? await authRepository.countUnusedBackupCodes(userId)
       : null,
-     mfaRequired: isStaffRole(user.role),
+    mfaRequired: isStaffRole(user.role),
   };
 }
 

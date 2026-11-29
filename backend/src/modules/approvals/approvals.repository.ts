@@ -1,5 +1,10 @@
 import { prisma } from "../../config/prisma";
-import { ApprovalActionType, ApprovalRequest, ApprovalStatus, Prisma } from "@prisma/client";
+import {
+  ApprovalActionType,
+  ApprovalRequest,
+  ApprovalStatus,
+  Prisma,
+} from "@prisma/client";
 
 export function findRequestById(id: string): Promise<ApprovalRequest | null> {
   return prisma.approvalRequest.findUnique({ where: { id } });
@@ -11,10 +16,16 @@ export function findRequestById(id: string): Promise<ApprovalRequest | null> {
 // Only an UNEXPIRED request counts: an expired one can never be decided, so
 // reusing it would block that action for the election permanently.
 export function findPendingRequest(
-  electionId: string, actionType: ApprovalActionType
+  electionId: string,
+  actionType: ApprovalActionType,
 ): Promise<ApprovalRequest | null> {
   return prisma.approvalRequest.findFirst({
-    where: { electionId, actionType, status: "PENDING", expiresAt: { gt: new Date() } },
+    where: {
+      electionId,
+      actionType,
+      status: "PENDING",
+      expiresAt: { gt: new Date() },
+    },
     orderBy: { createdAt: "desc" },
   });
 }
@@ -22,11 +33,17 @@ export function findPendingRequest(
 // Nothing runs on a schedule, so expiry is applied when a request is next
 // touched. Returns the ids that changed, so the caller can audit each one.
 export async function expireStaleRequests(
-  electionId: string, actionType: ApprovalActionType
+  electionId: string,
+  actionType: ApprovalActionType,
 ): Promise<string[]> {
   const now = new Date();
   const stale = await prisma.approvalRequest.findMany({
-    where: { electionId, actionType, status: "PENDING", expiresAt: { lte: now } },
+    where: {
+      electionId,
+      actionType,
+      status: "PENDING",
+      expiresAt: { lte: now },
+    },
     select: { id: true },
   });
   if (stale.length === 0) return [];
@@ -47,11 +64,30 @@ export async function markExpired(requestId: string): Promise<boolean> {
   return result.count > 0;
 }
 
+// Account requests (role change, 2FA reset) are about a user, not an
+// election: at most one of each kind may wait per person.
+export function findPendingForResource(
+  resourceType: string,
+  resourceId: string,
+  actionType: ApprovalActionType,
+): Promise<ApprovalRequest | null> {
+  return prisma.approvalRequest.findFirst({
+    where: {
+      resourceType,
+      resourceId,
+      actionType,
+      status: "PENDING",
+      expiresAt: { gt: new Date() },
+    },
+    orderBy: { createdAt: "desc" },
+  });
+}
+
 export function createRequest(data: {
   actionType: ApprovalActionType;
   resourceType: string;
   resourceId: string;
-  electionId: string;
+  electionId: string | null;
   requestedById: string;
   requiredApprovals: number;
   payload?: Prisma.InputJsonValue;
@@ -60,15 +96,19 @@ export function createRequest(data: {
   return prisma.approvalRequest.create({ data });
 }
 
-export async function getTally(requestId: string): Promise<{ approveCount: number; rejectCount: number }> {
+export async function getTally(
+  requestId: string,
+): Promise<{ approveCount: number; rejectCount: number }> {
   const grouped = await prisma.approvalDecision.groupBy({
     by: ["decision"],
     where: { approvalRequestId: requestId },
     _count: { decision: true },
   });
   return {
-    approveCount: grouped.find((g) => g.decision === "APPROVE")?._count.decision ?? 0,
-    rejectCount: grouped.find((g) => g.decision === "REJECT")?._count.decision ?? 0,
+    approveCount:
+      grouped.find((g) => g.decision === "APPROVE")?._count.decision ?? 0,
+    rejectCount:
+      grouped.find((g) => g.decision === "REJECT")?._count.decision ?? 0,
   };
 }
 
@@ -80,20 +120,35 @@ export const REQUEST_DETAILS = {
   decisions: {
     orderBy: { decidedAt: "asc" },
     select: {
-      approverId: true, decision: true, comment: true, decidedAt: true,
+      approverId: true,
+      decision: true,
+      comment: true,
+      decidedAt: true,
       approver: { select: { fullName: true, role: true } },
     },
   },
 } satisfies Prisma.ApprovalRequestInclude;
 
-export type ApprovalRequestWithDetails = Prisma.ApprovalRequestGetPayload<{ include: typeof REQUEST_DETAILS }>;
+export type ApprovalRequestWithDetails = Prisma.ApprovalRequestGetPayload<{
+  include: typeof REQUEST_DETAILS;
+}>;
 
-export function findRequestWithDetails(id: string): Promise<ApprovalRequestWithDetails | null> {
-  return prisma.approvalRequest.findUnique({ where: { id }, include: REQUEST_DETAILS });
+export function findRequestWithDetails(
+  id: string,
+): Promise<ApprovalRequestWithDetails | null> {
+  return prisma.approvalRequest.findUnique({
+    where: { id },
+    include: REQUEST_DETAILS,
+  });
 }
 
 export function listRequests(filters: {
-  status?: ApprovalStatus; actionType?: ApprovalActionType; open?: "true" | "false"; page: number; pageSize: number;
+  status?: ApprovalStatus;
+  actionType?: ApprovalActionType;
+  open?: "true" | "false";
+  resourceId?: string;
+  page: number;
+  pageSize: number;
 }) {
   const statusWhere: Prisma.ApprovalRequestWhereInput = filters.status
     ? { status: filters.status }
@@ -105,13 +160,18 @@ export function listRequests(filters: {
   const where: Prisma.ApprovalRequestWhereInput = {
     ...statusWhere,
     ...(filters.actionType ? { actionType: filters.actionType } : {}),
+        ...(filters.resourceId ? { resourceId: filters.resourceId } : {}),
   };
   // Waiting requests: the one that expires soonest first.
   const orderBy: Prisma.ApprovalRequestOrderByWithRelationInput =
     filters.open === "true" ? { expiresAt: "asc" } : { createdAt: "desc" };
   return prisma.$transaction([
     prisma.approvalRequest.findMany({
-      where, skip: (filters.page - 1) * filters.pageSize, take: filters.pageSize, orderBy, include: REQUEST_DETAILS,
+      where,
+      skip: (filters.page - 1) * filters.pageSize,
+      take: filters.pageSize,
+      orderBy,
+      include: REQUEST_DETAILS,
     }),
     prisma.approvalRequest.count({ where }),
   ]);
@@ -122,7 +182,10 @@ export function listRequests(filters: {
 // officer, and inserting directly avoids a race between two officers
 // voting within milliseconds of each other — the realistic case here.
 export function castDecision(
-  approvalRequestId: string, approverId: string, decision: "APPROVE" | "REJECT", comment?: string
+  approvalRequestId: string,
+  approverId: string,
+  decision: "APPROVE" | "REJECT",
+  comment?: string,
 ) {
   return prisma.approvalDecision.create({
     data: { approvalRequestId, approverId, decision, comment },
@@ -135,7 +198,9 @@ export function castDecision(
 // arrive almost simultaneously) sees count: 0 and backs off silently,
 // same principle as the Participation unique-constraint race in Phase 6.
 export async function claimResolution(
-  requestId: string, status: ApprovalStatus, tx: Prisma.TransactionClient
+  requestId: string,
+  status: ApprovalStatus,
+  tx: Prisma.TransactionClient,
 ): Promise<boolean> {
   const result = await tx.approvalRequest.updateMany({
     where: { id: requestId, status: "PENDING" },
@@ -153,7 +218,9 @@ export function markExecuted(requestId: string, tx: Prisma.TransactionClient) {
 
 // Every PENDING request past its expiry, across all elections. Used by the
 // scheduler; returns what changed so each one can be audited.
-export async function expireAllStaleRequests(now: Date): Promise<ApprovalRequest[]> {
+export async function expireAllStaleRequests(
+  now: Date,
+): Promise<ApprovalRequest[]> {
   const stale = await prisma.approvalRequest.findMany({
     where: { status: "PENDING", expiresAt: { lte: now } },
   });

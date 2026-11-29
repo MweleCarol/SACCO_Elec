@@ -120,7 +120,10 @@ describe("auto-close", () => {
     const officer = await createUser("ELECTION_OFFICER");
     const member = await createUser("MEMBER");
     const e = await createElection(officer.id, { status: "ACTIVE" });
-    await api().post(`/api/v1/elections/${e.id}/close`).set(bearer(officer));
+    await api()
+      .post(`/api/v1/elections/${e.id}/close`)
+      .set(bearer(officer))
+      .send({ reason: "All members have voted; closing early." });
     const n = await waitFor(
       () =>
         prisma.notification.count({
