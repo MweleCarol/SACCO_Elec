@@ -396,11 +396,14 @@ interface AIInsight {
 
 ### Membership sync
 
-| Method & path               | Roles | Request                                                                                         | `data`                                                                                                        |
-| --------------------------- | ----- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `POST /membership-sync/run` | A     | `{ records: [{ membershipNumber, fullName, branch, email?, nationalId?, membershipStatus? }] }` | `{ recordsProcessed, recordsCreated, recordsUpdated, recordsFailed, errors: [{ membershipNumber, reason }] }` |
+| Method & path               | Roles | Request                                                                                                                                   | `data`                                                                                                                                                                                               |
+| --------------------------- | ----- | ----------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /membership-sync/run` | A     | `{ records: [{ membershipNumber, fullName, branch, email?, nationalId?, membershipStatus? }], dryRun? }`. 1–2000 records (422 otherwise). | `{ dryRun, recordsProcessed, recordsCreated, recordsUpdated, recordsUnchanged, recordsFailed, errors: [{ membershipNumber, reason }], rows? }`                                                       |
+| `GET /membership-sync/runs` | A     | `?limit=` (1–50, default 10)                                                                                                              | `[{ id, ranAt, ranBy, recordsProcessed, recordsCreated, recordsUpdated, recordsUnchanged, recordsFailed, errors }]`, newest first (from the audit log). `recordsUnchanged` is `null` for older runs. |
 
-A bad row does not stop the batch; it appears in `errors`.
+A bad row does not stop the batch; it appears in `errors`. A membership number repeated in one file fails from its second appearance.
+**`dryRun: true`** checks every record and saves nothing (not audited). It also returns `rows: [{ membershipNumber, fullName, outcome: "created"|"updated"|"unchanged"|"failed", changes?, reason? }]`, where `changes` lists the field names that would change (`fullName`, `nationalId`, `branch`, `membershipStatus`), never their values. Show this preview before the real run.
+A sync never changes a member's email, password or account status.
 
 ### Elections
 
