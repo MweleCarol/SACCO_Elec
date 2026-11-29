@@ -328,3 +328,24 @@ describe("two-factor reset", () => {
     ).toBe(403);
   });
 });
+
+describe("account summary", () => {
+  it("counts members by status and staff waiting for approval, for administrators only", async () => {
+    const admin = await createUser("ELECTION_ADMINISTRATOR");
+    await createUser("MEMBER");
+    const pending = await createUser("MEMBER");
+    await prisma.user.update({ where: { id: pending.id }, data: { status: "PENDING_ACTIVATION" } });
+    const suspended = await createUser("MEMBER");
+    await prisma.user.update({ where: { id: suspended.id }, data: { status: "SUSPENDED" } });
+    await api().post("/api/v1/users").set(bearer(admin)).send({ email: "wait@test.local", fullName: "Waiting Officer", role: "ELECTION_OFFICER" });
+
+    const res = await api().get("/api/v1/users/summary").set(bearer(admin));
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual({
+      members: { total: 3, active: 1, pendingActivation: 1, suspended: 1, deactivated: 0 },
+      staffWaitingForApproval: 1,
+      suspended: 1,
+    });
+    expect((await api().get("/api/v1/users/summary").set(bearer(await createUser("ELECTION_OFFICER")))).status).toBe(403);
+  });
+});

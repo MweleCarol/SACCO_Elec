@@ -24,6 +24,9 @@ router.patch(
   controller.updateMe,
 );
 
+// Before "/:id" routes so "summary" is not read as an id.
+router.get("/summary", authorize("ELECTION_ADMINISTRATOR"), controller.summary);
+
 router.get(
   "/",
   authorize("ELECTION_ADMINISTRATOR"),

@@ -86,3 +86,7 @@ export async function requestMfaReset(
     "Two-factor reset requested. Another administrator must approve it.",
   );
 }
+
+export async function summary(_req: Request, res: Response): Promise<void> {
+  sendSuccess(res, await usersService.getAccountSummary(), "Account summary retrieved.");
+}

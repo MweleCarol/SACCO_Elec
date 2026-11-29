@@ -87,6 +87,31 @@ export async function listUsers(
   };
 }
 
+export interface AccountSummaryDto {
+  members: { total: number; active: number; pendingActivation: number; suspended: number; deactivated: number };
+  staffWaitingForApproval: number; // new staff accounts not active yet
+  suspended: number; // every role
+}
+
+// Counts for the administrator's dashboard, from one grouped query.
+export async function getAccountSummary(): Promise<AccountSummaryDto> {
+  const rows = await usersRepository.countByRoleAndStatus();
+  const count = (match: (r: (typeof rows)[number]) => boolean) =>
+    rows.filter(match).reduce((sum, r) => sum + r._count._all, 0);
+  const member = (status?: string) => count((r) => r.role === "MEMBER" && (!status || r.status === status));
+  return {
+    members: {
+      total: member(),
+      active: member("ACTIVE"),
+      pendingActivation: member("PENDING_ACTIVATION"),
+      suspended: member("SUSPENDED"),
+      deactivated: member("DEACTIVATED"),
+    },
+    staffWaitingForApproval: count((r) => isStaffRole(r.role) && r.status === "PENDING_ACTIVATION"),
+    suspended: count((r) => r.status === "SUSPENDED"),
+  };
+}
+
 export async function adminUpdateUser(
   actingAdminId: string,
   targetUserId: string,

@@ -95,3 +95,8 @@ export function createAdminAccount(data: {
     },
   });
 }
+
+// How many accounts of each role are in each status: one grouped query.
+export function countByRoleAndStatus() {
+  return prisma.user.groupBy({ by: ["role", "status"], _count: { _all: true } });
+}
