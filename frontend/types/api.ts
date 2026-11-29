@@ -34,26 +34,61 @@ export interface Pagination {
 
 // ---------- Enums ----------
 
-export type UserRole = "MEMBER" | "ELECTION_OFFICER" | "ELECTION_ADMINISTRATOR" | "AUDITOR";
-export type UserStatus = "ACTIVE" | "SUSPENDED" | "DEACTIVATED" | "PENDING_ACTIVATION";
+export type UserRole =
+  | "MEMBER"
+  | "ELECTION_OFFICER"
+  | "ELECTION_ADMINISTRATOR"
+  | "AUDITOR";
+export type UserStatus =
+  | "ACTIVE"
+  | "SUSPENDED"
+  | "DEACTIVATED"
+  | "PENDING_ACTIVATION";
 export type MembershipStatus = "ACTIVE" | "INACTIVE" | "SUSPENDED" | "EXITED";
 
 export type ElectionStatus =
-  | "DRAFT" | "PENDING_APPROVAL" | "APPROVED" | "SCHEDULED"
-  | "ACTIVE" | "CLOSED" | "RESULTS_PUBLISHED" | "ARCHIVED";
+  | "DRAFT"
+  | "PENDING_APPROVAL"
+  | "APPROVED"
+  | "SCHEDULED"
+  | "ACTIVE"
+  | "CLOSED"
+  | "RESULTS_PUBLISHED"
+  | "ARCHIVED";
 
-export type CandidateStatus = "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "WITHDRAWN";
+export type CandidateStatus =
+  | "PENDING_REVIEW"
+  | "APPROVED"
+  | "REJECTED"
+  | "WITHDRAWN";
 
 export type ApprovalActionType =
-  | "ELECTION_ACTIVATION" | "ELECTION_CANCELLATION" | "ELECTION_RESCHEDULE" | "RESULT_PUBLICATION";
-export type ApprovalStatus = "PENDING" | "APPROVED" | "REJECTED" | "EXPIRED" | "EXECUTED";
+  | "ELECTION_ACTIVATION"
+  | "ELECTION_CANCELLATION"
+  | "ELECTION_RESCHEDULE"
+  | "RESULT_PUBLICATION"
+  // About a person's account; decided by another administrator only.
+  | "USER_ROLE_CHANGE"
+  | "USER_MFA_RESET";
+export type ApprovalStatus =
+  | "PENDING"
+  | "APPROVED"
+  | "REJECTED"
+  | "EXPIRED"
+  | "EXECUTED";
 
 export type ResultStatus = "DRAFT" | "PUBLISHED";
 
 export type NotificationType =
-  | "ELECTION_ACTIVATED" | "ELECTION_CLOSED" | "RESULTS_PUBLISHED" | "APPROVAL_DECIDED"
-  | "ELECTION_SCHEDULED" | "ELECTION_CLOSING_SOON" | "APPROVAL_REQUESTED"
-  | "CANDIDATE_STATUS_CHANGED" | "SYSTEM_ALERT";
+  | "ELECTION_ACTIVATED"
+  | "ELECTION_CLOSED"
+  | "RESULTS_PUBLISHED"
+  | "APPROVAL_DECIDED"
+  | "ELECTION_SCHEDULED"
+  | "ELECTION_CLOSING_SOON"
+  | "APPROVAL_REQUESTED"
+  | "CANDIDATE_STATUS_CHANGED"
+  | "SYSTEM_ALERT";
 
 export type RiskLevel = "LOW" | "MEDIUM" | "HIGH";
 
@@ -178,9 +213,31 @@ export interface Participation {
 
 export type ApprovalPayload =
   | { reason: string } // cancellation
-  | { startDate: string; endDate: string; previousStartDate?: string; previousEndDate?: string } // reschedule
+  | {
+      startDate: string;
+      endDate: string;
+      previousStartDate?: string;
+      previousEndDate?: string;
+    } // reschedule
   | { talliedAt: string; summary: PublicationSummaryRow[] } // result publication
+  | RoleChangePayload // USER_ROLE_CHANGE
+  | MfaResetPayload // USER_MFA_RESET
   | null;
+
+export interface RoleChangePayload {
+  fullName: string;
+  email: string;
+  previousRole: UserRole;
+  role: UserRole;
+  newAccount: boolean; // activating a new staff account
+  reason: string;
+}
+export interface MfaResetPayload {
+  fullName: string;
+  email: string;
+  role: UserRole;
+  reason: string;
+}
 
 // What approvers are approving when results are to be published.
 export interface PublicationSummaryRow {
@@ -270,7 +327,11 @@ export interface AuditLogEntry {
 export interface ChainVerification {
   recordsChecked: number;
   intact: boolean;
-  breaks: { auditLogId: string; reason: "HASH_MISMATCH" | "LINK_MISMATCH"; createdAt: string }[];
+  breaks: {
+    auditLogId: string;
+    reason: "HASH_MISMATCH" | "LINK_MISMATCH";
+    createdAt: string;
+  }[];
 }
 
 // ---------- AI governance ----------
@@ -307,20 +368,47 @@ export interface CopilotAnswer {
 
 // ---------- Paginated lists (the collection key differs per endpoint) ----------
 
-export interface UserList { users: User[]; pagination: Pagination }
-export interface ElectionList { elections: Election[]; pagination: Pagination }
-export interface ApprovalRequestList { requests: ApprovalRequest[]; pagination: Pagination }
-export interface AuditLogList { logs: AuditLogEntry[]; pagination: Pagination }
-export interface NotificationList { notifications: Notification[]; pagination: Pagination }
-export interface InsightList { insights: AIInsight[]; pagination: Pagination }
-
-
+export interface UserList {
+  users: User[];
+  pagination: Pagination;
+}
+export interface CreatedStaffAccount {
+  user: User;
+  approvalRequest: ApprovalRequest;
+  temporaryPassword: string;
+}
+export interface ElectionList {
+  elections: Election[];
+  pagination: Pagination;
+}
+export interface ApprovalRequestList {
+  requests: ApprovalRequest[];
+  pagination: Pagination;
+}
+export interface AuditLogList {
+  logs: AuditLogEntry[];
+  pagination: Pagination;
+}
+export interface NotificationList {
+  notifications: Notification[];
+  pagination: Pagination;
+}
+export interface InsightList {
+  insights: AIInsight[];
+  pagination: Pagination;
+}
 
 // ---------- Member-only additions (Member portal part 2) ----------
 
 // GET /candidates/mine: the member's own nominations, any status.
 export interface MyCandidacy extends Candidate {
-  election: { id: string; name: string; status: ElectionStatus; startDate: string; endDate: string };
+  election: {
+    id: string;
+    name: string;
+    status: ElectionStatus;
+    startDate: string;
+    endDate: string;
+  };
   position: { id: string; name: string };
 }
 
@@ -332,7 +420,6 @@ export interface Turnout {
   isLive: boolean; // true while voting is open
 }
 
-
 // ---------- Profile and two-factor (GET /auth/profile, /auth/mfa/*) ----------
 
 export interface Profile extends User {
@@ -343,7 +430,6 @@ export interface Profile extends User {
   backupCodesRemaining: number | null; // null when two-factor is off
   mfaRequired: boolean; // staff cannot turn it off
 }
-
 
 // ---------- AI assistants (POST /governance/copilot/query, /governance/assistant/query) ----------
 
