@@ -1,11 +1,15 @@
 "use client";
 // app/elections/page.tsx
 import { useState } from "react";
-import { useCurrentMember } from "@/hooks/useCurrentMember";
+import { useAuth } from "@/contexts/AuthContext";
 import { useElectionList, useParticipationFor } from "@/hooks/useElections";
 import { Topbar } from "@/components/layout/Topbar";
 import { ElectionListCard } from "@/components/voter/ElectionListCard";
-import { EmptyState, ErrorPanel, LoadingCards } from "@/components/ui/LoadState";
+import {
+  EmptyState,
+  ErrorPanel,
+  LoadingCards,
+} from "@/components/ui/LoadState";
 import { memberPhase, type MemberPhase } from "@/lib/electionStatus";
 import { getApiErrorMessage } from "@/services/api/errors";
 import { StaffElectionList } from "@/components/staff/StaffElectionList";
@@ -16,11 +20,16 @@ const TABS: { key: TabKey; label: string; phases: MemberPhase[] }[] = [
   { key: "OPEN", label: "Open now", phases: ["OPEN"] },
   { key: "UPCOMING", label: "Upcoming", phases: ["UPCOMING"] },
   { key: "PAST", label: "Past", phases: ["ENDED", "RESULTS", "CANCELLED"] },
-  { key: "ALL", label: "All", phases: ["OPEN", "UPCOMING", "ENDED", "RESULTS", "CANCELLED"] },
+  {
+    key: "ALL",
+    label: "All",
+    phases: ["OPEN", "UPCOMING", "ENDED", "RESULTS", "CANCELLED"],
+  },
 ];
 
 export default function ElectionsPage() {
-  const { member, isLoading } = useCurrentMember();
+  const { user: member, status } = useAuth();
+  const isLoading = status === "loading";
 
   if (isLoading || !member) return null; // AppShell shows the loading/redirect state
 
@@ -42,16 +51,27 @@ function MemberElections({ canVote }: { canVote: boolean }) {
   const phases = TABS.find((t) => t.key === tab)!.phases;
   const shown = all
     .filter((e) => phases.includes(memberPhase(e)))
-    .sort((a, b) => new Date(a.endDate).getTime() - new Date(b.endDate).getTime());
+    .sort(
+      (a, b) => new Date(a.endDate).getTime() - new Date(b.endDate).getTime(),
+    );
 
   return (
     <>
-      <Topbar title="Elections" subtitle="SACCO elections you can take part in" />
+      <Topbar
+        title="Elections"
+        subtitle="SACCO elections you can take part in"
+      />
 
       <div className="space-y-6 p-4 sm:p-8">
-        <div role="tablist" aria-label="Filter elections" className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0">
+        <div
+          role="tablist"
+          aria-label="Filter elections"
+          className="-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 sm:mx-0 sm:px-0"
+        >
           {TABS.map(({ key, label, phases: tabPhases }) => {
-            const count = all.filter((e) => tabPhases.includes(memberPhase(e))).length;
+            const count = all.filter((e) =>
+              tabPhases.includes(memberPhase(e)),
+            ).length;
             return (
               <button
                 key={key}
@@ -65,7 +85,9 @@ function MemberElections({ canVote }: { canVote: boolean }) {
                 }`}
               >
                 {label}
-                {elections.isSuccess && <span className="ml-1.5">({count})</span>}
+                {elections.isSuccess && (
+                  <span className="ml-1.5">({count})</span>
+                )}
               </button>
             );
           })}
@@ -73,12 +95,22 @@ function MemberElections({ canVote }: { canVote: boolean }) {
 
         {elections.isLoading && <LoadingCards label="Loading elections…" />}
         {elections.isError && (
-          <ErrorPanel message={getApiErrorMessage(elections.error)} onRetry={() => elections.refetch()} />
+          <ErrorPanel
+            message={getApiErrorMessage(elections.error)}
+            onRetry={() => elections.refetch()}
+          />
         )}
 
         {elections.isSuccess && shown.length === 0 && (
-          <EmptyState title={tab === "OPEN" ? "No elections are open for voting right now" : "No elections here"}>
-            {tab === "OPEN" && "You'll get a notification as soon as voting opens."}
+          <EmptyState
+            title={
+              tab === "OPEN"
+                ? "No elections are open for voting right now"
+                : "No elections here"
+            }
+          >
+            {tab === "OPEN" &&
+              "You'll get a notification as soon as voting opens."}
           </EmptyState>
         )}
 

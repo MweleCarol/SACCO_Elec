@@ -1,6 +1,6 @@
 "use client";
 
-import { useCurrentMember } from "@/hooks/useCurrentMember";
+import { useAuth } from "@/contexts/AuthContext";
 import { Topbar } from "@/components/layout/Topbar";
 import { VoterDashboard } from "@/components/voter/VoterDashboard";
 import { ElectionOfficerDashboard } from "@/components/admin/ElectionOfficerDashboard";
@@ -15,7 +15,8 @@ const SUBTITLES: Record<string, (firstName: string) => string> = {
 };
 
 export default function DashboardPage() {
-  const { member, isLoading } = useCurrentMember();
+  const { user: member, status } = useAuth();
+  const isLoading = status === "loading";
 
   if (isLoading) {
     return null;
@@ -38,7 +39,7 @@ export default function DashboardPage() {
     );
   }
 
-  const subtitle = SUBTITLES[member.role](member.name.split(" ")[0]);
+  const subtitle = SUBTITLES[member.role](member.fullName.split(" ")[0]);
 
   return (
     <>

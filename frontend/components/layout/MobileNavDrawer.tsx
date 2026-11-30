@@ -6,7 +6,7 @@ import { LogOut, X, ShieldCheck } from "lucide-react";
 import { useAuth } from "@/contexts/AuthContext";
 import { NAV_CONFIG } from "@/components/layout/RoleSidebar";
 import { formatRoleLabel } from "@/lib/format";
-import type { UserRole } from "@/types/member";
+import type { UserRole } from "@/types/api";
 
 interface MobileNavDrawerProps {
   role: UserRole;

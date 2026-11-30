@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { CalendarClock, CheckSquare, Vote } from "lucide-react";
-import type { Member } from "@/types/member";
+import type { User} from "@/types/api";
 import { useElectionList, useParticipationFor } from "@/hooks/useElections";
 import { memberPhase, formatDateTime, timeUntil } from "@/lib/electionStatus";
 import { getApiErrorMessage } from "@/services/api/errors";
@@ -16,7 +16,7 @@ import {
 import { TwoFactorSuggestion } from "@/components/account/TwoFactorSuggestion";
 
 interface VoterDashboardProps {
-  user: Member;
+  user: User;
 }
 
 // The member's home page. It answers "is there anything I need to do?" first.
@@ -126,7 +126,7 @@ export function VoterDashboard({ user }: VoterDashboardProps) {
         {open.length === 0 ? (
           <EmptyState title="No elections are open for voting right now">
             You&apos;ll get a notification as soon as voting opens,{" "}
-            {user.name.split(" ")[0]}.
+            {user.fullName.split(" ")[0]}.
           </EmptyState>
         ) : (
           <div className="space-y-4">

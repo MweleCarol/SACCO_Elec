@@ -20,10 +20,9 @@ import {
   FileBarChart,
   Trophy,
 } from "lucide-react";
-import { useCurrentMember } from "@/hooks/useCurrentMember";
 import { useAuth } from "@/contexts/AuthContext";
 import { formatRoleLabel } from "@/lib/format";
-import type { UserRole } from "@/types/member";
+import type { UserRole } from "@/types/api";
 
 export interface NavItem {
   href: string;
@@ -121,8 +120,7 @@ interface RoleSidebarProps {
 export function RoleSidebar({ role }: RoleSidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { logout } = useAuth();
-  const { member } = useCurrentMember();
+  const { logout, user: member } = useAuth();
   const config = NAV_CONFIG[role];
 
   async function handleLogout() {
@@ -172,7 +170,7 @@ export function RoleSidebar({ role }: RoleSidebarProps) {
         <div className="flex items-center gap-2 px-3">
           <span className="h-2 w-2 rounded-full bg-green-400" />
           <div>
-            <p className="text-xs font-bold">{member?.name ?? "Guest"}</p>
+            <p className="text-xs font-bold">{member?.fullName ?? "Guest"}</p>
             <p className="text-[10px] text-white/50">
               {member ? formatRoleLabel(member.role) : "Not signed in"}
             </p>

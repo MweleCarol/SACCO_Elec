@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { CheckCircle2, Lock, ShieldCheck } from "lucide-react";
-import { useCurrentMember } from "@/hooks/useCurrentMember";
+import {useAuth} from "@/contexts/AuthContext";
 import { useElection, useParticipation } from "@/hooks/useElections";
 import { useBallot, useCastVote } from "@/hooks/useBallot";
 import { getApiErrorMessage, getApiStatus } from "@/services/api/errors";
@@ -24,7 +24,7 @@ type Step = "choose" | "review" | "done";
 
 export default function VotePage() {
   const { electionId } = useParams<{ electionId: string }>();
-  const { member } = useCurrentMember();
+  const { user: member } = useAuth();
   const isMember = member?.role === "MEMBER";
 
   const election = useElection(electionId);

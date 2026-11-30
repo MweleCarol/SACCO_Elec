@@ -7,7 +7,7 @@ import clsx from "clsx";
 import { MoreHorizontal } from "lucide-react";
 import { NAV_CONFIG } from "@/components/layout/RoleSidebar";
 import { MoreSheet } from "@/components/layout/MoreSheet";
-import type { UserRole } from "@/types/member";
+import type { UserRole } from "@/types/api";
 
 // Pages where the bar is hidden. On the ballot it would cover the sticky
 // "Review my choices" bar and pull attention away from voting; the top bar's

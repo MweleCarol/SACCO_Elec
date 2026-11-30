@@ -1,4 +1,4 @@
-import type { UserRole } from "@/types/member";
+import type { UserRole } from "@/types/api";
 
 // Formats a UserRole into a human-readable label
 export function formatRoleLabel(role: UserRole): string {
