@@ -324,6 +324,7 @@ enum ApprovalActionType {
   MEMBERSHIP_SYNC_OVERRIDE
   USER_ROLE_CHANGE
   USER_MFA_RESET
+  SETTINGS_CHANGE
 }
 
 enum ApprovalStatus {

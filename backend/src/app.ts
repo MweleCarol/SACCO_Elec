@@ -4,7 +4,10 @@ import cors from "cors";
 import cookieParser from "cookie-parser";
 import { env } from "./config/env";
 import { apiLimiter } from "./shared/middleware/rateLimiter";
-import { errorHandler, notFoundHandler } from "./shared/middleware/errorHandler";
+import {
+  errorHandler,
+  notFoundHandler,
+} from "./shared/middleware/errorHandler";
 import { sendSuccess } from "./shared/responses/ApiResponse";
 import apiRouter from "./routes";
 
@@ -23,7 +26,9 @@ export function createApp(): Application {
     cors({
       origin: env.CORS_ORIGIN,
       credentials: true, // lets the httpOnly refresh cookie be sent and received
-    })
+      // The browser may read these on a file download (audit CSV export).
+      exposedHeaders: ["Content-Disposition", "X-Rows", "X-Truncated"],
+    }),
   );
 
   app.use(express.json({ limit: "1mb" }));
@@ -32,7 +37,11 @@ export function createApp(): Application {
   app.use(apiLimiter);
 
   app.get("/health", (_req, res) => {
-    sendSuccess(res, { status: "ok", timestamp: new Date().toISOString() }, "Service is healthy.");
+    sendSuccess(
+      res,
+      { status: "ok", timestamp: new Date().toISOString() },
+      "Service is healthy.",
+    );
   });
 
   app.use("/api/v1", apiRouter);
