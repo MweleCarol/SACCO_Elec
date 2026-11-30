@@ -13,16 +13,19 @@ export const queryKeys = {
   ballot: (electionId: string) => ["ballot", electionId] as const,
 };
 
-export function useElectionList() {
+export function useElectionList(enabled = true) {
   return useQuery({
     queryKey: queryKeys.elections,
     queryFn: () => electionsService.listElections(),
     select: (data) => data.elections,
+    enabled,
   });
 }
-
 export function useElection(id: string) {
-  return useQuery({ queryKey: queryKeys.election(id), queryFn: () => electionsService.getElection(id) });
+  return useQuery({
+    queryKey: queryKeys.election(id),
+    queryFn: () => electionsService.getElection(id),
+  });
 }
 
 export function useParticipation(electionId: string, enabled = true) {
@@ -43,7 +46,10 @@ export function useParticipationFor(elections: Election[]) {
       queryFn: () => votingService.getParticipation(e.id),
     })),
   });
-  const byElection = new Map<string, { hasVoted: boolean; votedAt: string | null }>();
+  const byElection = new Map<
+    string,
+    { hasVoted: boolean; votedAt: string | null }
+  >();
   results.forEach((r, i) => {
     if (r.data) byElection.set(elections[i].id, r.data);
   });

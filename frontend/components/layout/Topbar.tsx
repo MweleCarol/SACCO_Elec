@@ -1,58 +1,48 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { Bell, Menu, Search, X } from "lucide-react";
-import { useCurrentMember } from "@/hooks/useCurrentMember";
+import { useAuth } from "@/contexts/AuthContext";
 import { formatRoleLabel } from "@/lib/format";
 import { MobileNavDrawer } from "@/components/layout/MobileNavDrawer";
 import { hidesBottomNav } from "@/components/layout/MobileBottomNav";
+import { GlobalSearch } from "@/components/layout/GlobalSearch";
 import { NotificationPanel } from "@/components/voter/NotificationPanel";
 import {
   useMarkRead,
   useRecentNotifications,
   useUnreadCount,
 } from "@/hooks/useNotifications";
-import { searchGlobal, type SearchResult } from "@/services/mock/global-search";
 
 interface TopbarProps {
   title: string;
   subtitle?: string;
 }
 
+// Page title, search (each role sees only what it can open), notifications
+// and who is signed in.
 export function Topbar({ title, subtitle }: TopbarProps) {
-  const router = useRouter();
-  const { member } = useCurrentMember();
+  const { user } = useAuth();
   const [drawerOpen, setDrawerOpen] = useState(false);
   const showMenuButton = hidesBottomNav(usePathname());
   const [panelOpen, setPanelOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
-  const [query, setQuery] = useState("");
   const bellRef = useRef<HTMLDivElement>(null);
-  const searchRef = useRef<HTMLDivElement>(null);
 
-  const unreadCount = useUnreadCount(!!member).data ?? 0;
+  const unreadCount = useUnreadCount(!!user).data ?? 0;
   const recent = useRecentNotifications(panelOpen);
   const markRead = useMarkRead();
-  const results = searchGlobal(query);
-  const grouped = results.reduce<Record<string, SearchResult[]>>((acc, r) => {
-    (acc[r.group] ??= []).push(r);
-    return acc;
-  }, {});
 
   useEffect(() => {
-    if (!panelOpen && query === "") return;
-
+    if (!panelOpen && !mobileSearchOpen) return;
     function handleClickOutside(e: MouseEvent) {
       if (bellRef.current && !bellRef.current.contains(e.target as Node))
         setPanelOpen(false);
-      if (searchRef.current && !searchRef.current.contains(e.target as Node))
-        setQuery("");
     }
     function handleEscape(e: KeyboardEvent) {
       if (e.key === "Escape") {
         setPanelOpen(false);
-        setQuery("");
         setMobileSearchOpen(false);
       }
     }
@@ -62,47 +52,7 @@ export function Topbar({ title, subtitle }: TopbarProps) {
       document.removeEventListener("mousedown", handleClickOutside);
       document.removeEventListener("keydown", handleEscape);
     };
-  }, [panelOpen, query]);
-
-  function goTo(href: string) {
-    setQuery("");
-    setMobileSearchOpen(false);
-    router.push(href);
-  }
-
-  const resultsDropdown = query.trim().length >= 2 && (
-    <div className="absolute inset-x-0 top-full z-50 mt-2 max-h-96 overflow-y-auto rounded-xl border border-[var(--sevs-border)] bg-white shadow-lg">
-      {results.length === 0 ? (
-        <p className="px-4 py-6 text-center text-sm text-[var(--sevs-text-muted)]">
-          No results for &ldquo;{query}&rdquo;
-        </p>
-      ) : (
-        Object.entries(grouped).map(([group, items]) => (
-          <div key={group}>
-            <p className="px-4 pt-3 pb-1 text-xs font-bold uppercase tracking-wide text-[var(--sevs-text-muted)]">
-              {group}
-            </p>
-            {items.map((r) => (
-              <button
-                key={`${r.group}-${r.id}`}
-                onClick={() => goTo(r.href)}
-                className="block w-full px-4 py-2 text-left hover:bg-[var(--sevs-bg)]"
-              >
-                <p className="text-sm font-semibold text-[var(--sevs-navy)]">
-                  {r.label}
-                </p>
-                {r.sublabel && (
-                  <p className="text-xs text-[var(--sevs-text-muted)]">
-                    {r.sublabel}
-                  </p>
-                )}
-              </button>
-            ))}
-          </div>
-        ))
-      )}
-    </div>
-  );
+  }, [panelOpen, mobileSearchOpen]);
 
   return (
     <>
@@ -112,11 +62,12 @@ export function Topbar({ title, subtitle }: TopbarProps) {
               that bar is hidden (the ballot), so there is always a way out. */}
           {showMenuButton && (
             <button
+              type="button"
               onClick={() => setDrawerOpen(true)}
               className="shrink-0 text-[var(--sevs-navy)] md:hidden"
               aria-label="Open menu"
             >
-              <Menu className="h-6 w-6" />
+              <Menu className="h-6 w-6" aria-hidden="true" />
             </button>
           )}
           <div className="min-w-0">
@@ -131,35 +82,35 @@ export function Topbar({ title, subtitle }: TopbarProps) {
           </div>
         </div>
 
-        {/* Desktop/tablet: inline search */}
-        <div ref={searchRef} className="relative hidden w-72 shrink-0 lg:block">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search audit logs, events, users, or elections..."
-            className="w-full rounded-lg border border-[var(--sevs-border)] py-2.5 pl-9 pr-3 text-sm focus:border-[var(--sevs-navy)] focus:outline-none focus:ring-2 focus:ring-[var(--sevs-navy)]/20"
-          />
-          {resultsDropdown}
-        </div>
+        {/* Desktop: inline search */}
+        {user && (
+          <div className="hidden w-80 shrink-0 lg:block">
+            <GlobalSearch role={user.role} />
+          </div>
+        )}
 
         <div className="flex shrink-0 items-center gap-4 sm:gap-6">
           <button
+            type="button"
             onClick={() => setMobileSearchOpen(true)}
             className="text-[var(--sevs-text-muted)] lg:hidden"
             aria-label="Search"
           >
-            <Search className="h-5 w-5" />
+            <Search className="h-5 w-5" aria-hidden="true" />
           </button>
 
           <div className="relative" ref={bellRef}>
             <button
+              type="button"
               onClick={() => setPanelOpen((v) => !v)}
               className="relative"
               aria-label={`Notifications${unreadCount > 0 ? ` (${unreadCount} unread)` : ""}`}
               aria-expanded={panelOpen}
             >
-              <Bell className="h-5 w-5 text-[var(--sevs-text-muted)]" />
+              <Bell
+                className="h-5 w-5 text-[var(--sevs-text-muted)]"
+                aria-hidden="true"
+              />
               {unreadCount > 0 && (
                 <span
                   aria-hidden="true"
@@ -169,10 +120,10 @@ export function Topbar({ title, subtitle }: TopbarProps) {
                 </span>
               )}
             </button>
-            {panelOpen && member && (
+            {panelOpen && user && (
               <NotificationPanel
                 notifications={recent.data}
-                role={member.role}
+                role={user.role}
                 onOpen={(n) => {
                   if (!n.read) markRead.mutate(n.id);
                 }}
@@ -183,77 +134,50 @@ export function Topbar({ title, subtitle }: TopbarProps) {
 
           <div className="hidden text-right sm:block">
             <p className="text-sm font-bold text-[var(--sevs-navy)]">
-              {member?.name ?? "Guest"}
+              {user?.fullName ?? "Guest"}
             </p>
             <p className="text-xs text-[var(--sevs-text-muted)]">
-              {member ? formatRoleLabel(member.role) : "Not signed in"}
+              {user ? formatRoleLabel(user.role) : "Not signed in"}
             </p>
           </div>
         </div>
       </header>
 
-      {/* Mobile: full-screen search overlay */}
-      {mobileSearchOpen && (
-        <div className="fixed inset-0 z-50 bg-white md:hidden">
-          <div className="flex items-center gap-2 border-b border-[var(--sevs-border)] px-4 py-4">
-            <div className="relative flex-1">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
-              <input
+      {/* Phones and tablets: full-screen search */}
+      {mobileSearchOpen && user && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Search"
+          className="fixed inset-0 z-50 overflow-y-auto bg-white lg:hidden"
+        >
+          <div className="flex items-start gap-2 px-4 py-4">
+            <div className="flex-1">
+              <GlobalSearch
+                role={user.role}
                 autoFocus
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search audit logs, events, users..."
-                className="w-full rounded-lg border border-[var(--sevs-border)] py-2.5 pl-9 pr-3 text-sm focus:border-[var(--sevs-navy)] focus:outline-none"
+                inline
+                onDone={() => setMobileSearchOpen(false)}
               />
             </div>
             <button
-              onClick={() => {
-                setMobileSearchOpen(false);
-                setQuery("");
-              }}
+              type="button"
+              onClick={() => setMobileSearchOpen(false)}
               aria-label="Close search"
+              className="mt-2.5"
             >
-              <X className="h-5 w-5 text-[var(--sevs-text-muted)]" />
+              <X
+                className="h-5 w-5 text-[var(--sevs-text-muted)]"
+                aria-hidden="true"
+              />
             </button>
-          </div>
-          <div className="overflow-y-auto">
-            {query.trim().length >= 2 &&
-              (results.length === 0 ? (
-                <p className="px-4 py-6 text-center text-sm text-[var(--sevs-text-muted)]">
-                  No results for &ldquo;{query}&rdquo;
-                </p>
-              ) : (
-                Object.entries(grouped).map(([group, items]) => (
-                  <div key={group}>
-                    <p className="px-4 pt-4 pb-1 text-xs font-bold uppercase tracking-wide text-[var(--sevs-text-muted)]">
-                      {group}
-                    </p>
-                    {items.map((r) => (
-                      <button
-                        key={`${r.group}-${r.id}`}
-                        onClick={() => goTo(r.href)}
-                        className="block w-full px-4 py-3 text-left active:bg-[var(--sevs-bg)]"
-                      >
-                        <p className="text-sm font-semibold text-[var(--sevs-navy)]">
-                          {r.label}
-                        </p>
-                        {r.sublabel && (
-                          <p className="text-xs text-[var(--sevs-text-muted)]">
-                            {r.sublabel}
-                          </p>
-                        )}
-                      </button>
-                    ))}
-                  </div>
-                ))
-              ))}
           </div>
         </div>
       )}
 
       {drawerOpen && (
         <MobileNavDrawer
-          role={member?.role ?? "MEMBER"}
+          role={user?.role ?? "MEMBER"}
           onClose={() => setDrawerOpen(false)}
         />
       )}

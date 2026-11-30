@@ -1,6 +1,6 @@
 "use client";
-
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import {
   CheckCircle2,
   ChevronDown,
@@ -31,8 +31,10 @@ import { userStatusDisplay } from "@/components/users/userDisplay";
 export function UsersPage() {
   const { user: me } = useAuth();
   const ids = { search: useId(), role: useId(), status: useId() };
-  const [typed, setTyped] = useState("");
-  const [search, setSearch] = useState("");
+  // ?search= comes from the top-bar search (a person's email).
+  const asked = useSearchParams().get("search") ?? "";
+  const [typed, setTyped] = useState(asked);
+  const [search, setSearch] = useState(asked);
   const [role, setRole] = useState<UserRole | "">("");
   const [status, setStatus] = useState<UserStatus | "">("");
   const [page, setPage] = useState(1);
@@ -55,6 +57,25 @@ export function UsersPage() {
     status: status || undefined,
     page,
   });
+
+  // Arriving from the top-bar search: fill the box, and open the account if
+  // it is the only match.
+  const opened = useRef("");
+  useEffect(() => {
+    if (asked) setTyped(asked);
+  }, [asked]);
+  useEffect(() => {
+    const users = list.data?.users;
+    if (
+      asked &&
+      search === asked &&
+      opened.current !== asked &&
+      users?.length === 1
+    ) {
+      opened.current = asked;
+      setOpenId(users[0].id);
+    }
+  }, [asked, search, list.data]);
 
   if (!me) return null;
   if (me.role !== "ELECTION_ADMINISTRATOR") {
