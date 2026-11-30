@@ -37,3 +37,16 @@ body {
     overflow: visible !important;
   }
 }
+
+
+/* Landing page: the example ballot's seal is pressed in once, like a stamp. */
+@keyframes ballot-seal-in {
+  from { transform: scale(1.35) rotate(-14deg); opacity: 0; }
+  to { transform: scale(1) rotate(0deg); opacity: 1; }
+}
+.ballot-seal {
+  animation: ballot-seal-in 380ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ballot-seal { animation: none; }
+}
