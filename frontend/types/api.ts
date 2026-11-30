@@ -67,7 +67,9 @@ export type ApprovalActionType =
   | "ELECTION_CANCELLATION"
   | "ELECTION_RESCHEDULE"
   | "RESULT_PUBLICATION"
-  | "USER_ROLE_CHANGE" | "USER_MFA_RESET" | "SETTINGS_CHANGE";
+  | "USER_ROLE_CHANGE"
+  | "USER_MFA_RESET"
+  | "SETTINGS_CHANGE";
 export type ApprovalStatus =
   | "PENDING"
   | "APPROVED"
@@ -221,7 +223,6 @@ export type ApprovalPayload =
   | RoleChangePayload // USER_ROLE_CHANGE
   | MfaResetPayload // USER_MFA_RESET
   | SettingsChangePayload // SETTINGS_CHANGE
-
   | null;
 
 export interface RoleChangePayload {
@@ -233,7 +234,12 @@ export interface RoleChangePayload {
   reason: string;
 }
 export interface SettingsChangePayload {
-  changes: { setting: keyof EditableSettings; label: string; from: number | boolean; to: number | boolean }[];
+  changes: {
+    setting: keyof EditableSettings;
+    label: string;
+    from: number | boolean;
+    to: number | boolean;
+  }[];
   reason: string;
 }
 
@@ -327,6 +333,30 @@ export interface AuditLogEntry {
   outcome: "SUCCESS" | "FAILURE";
   metadata: Record<string, unknown> | null;
   createdAt: string;
+  actor: { fullName: string; role: UserRole } | null; // null = the system
+}
+
+export interface AuditFilters {
+  action?: string; // one, or several separated by commas
+  outcome?: "SUCCESS" | "FAILURE";
+  electionId?: string;
+  actorId?: string;
+  resourceId?: string;
+  dateFrom?: string; // ISO
+  dateTo?: string;
+}
+
+export interface AuditStats {
+  days: { date: string; success: number; failure: number }[];
+  total: number;
+  failures: number;
+  lastVerification: {
+    at: string;
+    by: string | null;
+    recordsChecked: number;
+    intact: boolean;
+    breaks: number;
+  } | null;
 }
 
 export interface ChainVerification {
@@ -384,7 +414,13 @@ export interface CreatedStaffAccount {
 }
 
 export interface AccountSummary {
-  members: { total: number; active: number; pendingActivation: number; suspended: number; deactivated: number };
+  members: {
+    total: number;
+    active: number;
+    pendingActivation: number;
+    suspended: number;
+    deactivated: number;
+  };
   staffWaitingForApproval: number;
   suspended: number;
 }
@@ -488,7 +524,6 @@ export interface ChatTurn {
   text: string;
 }
 
-
 // ---------- Settings ----------
 export interface EditableSettings {
   minimumApprovals: number; // 2–5
@@ -517,4 +552,7 @@ export interface SettingsView {
   pendingChange: ApprovalRequest | null;
   fixed: FixedRules;
 }
-export interface Features { memberAssistantEnabled: boolean; staffCopilotEnabled: boolean }
+export interface Features {
+  memberAssistantEnabled: boolean;
+  staffCopilotEnabled: boolean;
+}

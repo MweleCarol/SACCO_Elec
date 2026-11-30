@@ -209,3 +209,57 @@ export function LiveTurnoutMeters({ rows }: { rows: { election: Election; turnou
     </ul>
   );
 }
+
+
+// ---- Audit activity per day (stacked: succeeded / failed) ----
+// Two series, so a legend; failures use the critical red and are also
+// listed in the table, so colour is never the only cue.
+const RED = "#d93838";
+export function AuditActivityChart({ days }: { days: { date: string; success: number; failure: number }[] }) {
+  const label = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString("en-KE", { day: "numeric", month: "short" });
+  const data = days.map((d) => ({ ...d, label: label(d.date) }));
+  return (
+    <>
+      <ul className="mt-2 flex flex-wrap gap-4 text-xs text-[var(--sevs-text-body)]" aria-hidden="true">
+        <li className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: BLUE }} /> Succeeded</li>
+        <li className="flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-sm" style={{ background: RED }} /> Failed or refused</li>
+      </ul>
+      <div aria-hidden="true" className="mt-2 h-56">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart accessibilityLayer={false} data={data} margin={{ top: 8, right: 8, bottom: 4, left: -8 }} barCategoryGap="20%">
+            <CartesianGrid vertical={false} stroke={GRID} />
+            <XAxis dataKey="label" tick={{ fill: AXIS, fontSize: 11 }} axisLine={{ stroke: GRID }} tickLine={false} interval="preserveStartEnd" minTickGap={12} />
+            <YAxis allowDecimals={false} tick={{ fill: AXIS, fontSize: 11 }} axisLine={false} tickLine={false} />
+            <Tooltip
+              cursor={{ fill: "rgba(37,125,224,0.06)" }}
+              content={({ active, payload }) => {
+                const d = active ? payload?.[0]?.payload : null;
+                return d ? <TooltipBox title={d.label} lines={[`${n(d.success)} succeeded`, `${n(d.failure)} failed or refused`]} /> : null;
+              }}
+            />
+            <Bar dataKey="success" stackId="a" fill={BLUE} maxBarSize={28} />
+            <Bar dataKey="failure" stackId="a" fill={RED} radius={[4, 4, 0, 0]} maxBarSize={28} />
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+      <details className="mt-2 text-sm">
+        <summary className="cursor-pointer text-xs font-bold text-[var(--sevs-navy)]">Show as a table</summary>
+        <table className="mt-2 w-full text-left text-sm">
+          <caption className="sr-only">Audit entries per day</caption>
+          <thead className="text-xs text-[var(--sevs-text-muted)]">
+            <tr><th scope="col" className="py-1">Day</th><th scope="col" className="py-1 text-right">Succeeded</th><th scope="col" className="py-1 text-right">Failed or refused</th></tr>
+          </thead>
+          <tbody className="divide-y divide-[var(--sevs-border)]">
+            {data.map((d) => (
+              <tr key={d.date}>
+                <th scope="row" className="py-1 font-normal">{d.label}</th>
+                <td className="py-1 text-right">{n(d.success)}</td>
+                <td className="py-1 text-right font-semibold">{n(d.failure)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </details>
+    </>
+  );
+}

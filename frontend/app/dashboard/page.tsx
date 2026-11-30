@@ -26,7 +26,10 @@ export default function DashboardPage() {
       <div className="p-8">
         <p className="text-[var(--sevs-text-muted)]">
           You&apos;re not signed in.{" "}
-          <a href="/login" className="font-bold text-[var(--sevs-navy)] hover:underline">
+          <a
+            href="/login"
+            className="font-bold text-[var(--sevs-navy)] hover:underline"
+          >
             Log in
           </a>{" "}
           to view your dashboard.
@@ -42,8 +45,10 @@ export default function DashboardPage() {
       <Topbar title="Dashboard" subtitle={subtitle} />
       {member.role === "MEMBER" && <VoterDashboard user={member} />}
       {member.role === "ELECTION_OFFICER" && <ElectionOfficerDashboard />}
-      {member.role === "ELECTION_ADMINISTRATOR" && <ElectionAdministratorDashboard />}
-      {member.role === "AUDITOR" && <AuditorDashboard user={member} />}
+      {member.role === "ELECTION_ADMINISTRATOR" && (
+        <ElectionAdministratorDashboard />
+      )}
+      {member.role === "AUDITOR" && <AuditorDashboard />}
     </>
   );
 }

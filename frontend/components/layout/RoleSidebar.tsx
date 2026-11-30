@@ -70,7 +70,7 @@ export const NAV_CONFIG: Record<
         icon: CheckSquare,
         primary: true,
       },
-      { href: "/audit-logs", label: "Audit Logs", icon: ScrollText },
+
       { href: "/reports", label: "Reports", icon: FileBarChart },
       { href: "/results", label: "Results", icon: Trophy },
       { href: "/ai-governance", label: "AI Insights", icon: Sparkles },
