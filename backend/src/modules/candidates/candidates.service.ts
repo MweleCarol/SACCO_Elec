@@ -25,6 +25,7 @@ import {
   ListCandidatesQuery,
   SelfNominationInput,
 } from "./candidates.schema";
+import { ATTESTATIONS, CandidateIneligibleError, checkCandidateEligibility } from "./eligibility";
 // Candidate lists/edits are locked once an election goes ACTIVE — changing
 // who's on a ballot after voting starts would be a serious integrity
 // problem, not just an inconvenience. DRAFT/PENDING_APPROVAL/APPROVED/
@@ -93,6 +94,19 @@ export async function decideCandidate(
       "Only candidates awaiting review can be approved or rejected.",
     );
   }
+  // Approving is gated by the API, not the screen: system checks must pass and
+  // the officer must give every attestation. A rejection is a finding, so it
+  // skips this.
+  let eligibilitySnapshot: { id: string; status: string; detail: string }[] | undefined;
+  if (input.decision === "APPROVE") {
+    const eligibility = await checkCandidateEligibility(candidate.memberId);
+    if (!eligibility.passed) throw new CandidateIneligibleError(eligibility.failures);
+    const missing = ATTESTATIONS.filter((a) => !input.attestations.includes(a.id));
+    if (missing.length > 0) {
+      throw new ValidationError([{ field: "attestations", message: `Confirm each item first: ${missing.map((m) => m.label).join(" ")}` }]);
+    }
+    eligibilitySnapshot = eligibility.checks.map(({ id, status, detail }) => ({ id, status, detail }));
+  }
 
   const nextStatus = input.decision === "APPROVE" ? "APPROVED" : "REJECTED";
   const updated = await candidatesRepository.setCandidateStatus(
@@ -110,7 +124,7 @@ export async function decideCandidate(
     resourceId: candidateId,
     electionId: candidate.electionId,
     outcome: "SUCCESS",
-    metadata: { comment: input.comment },
+    metadata: { comment: input.comment, ...(eligibilitySnapshot ? { eligibility: eligibilitySnapshot, attestations: input.attestations } : {}) }
   });
 
   // Tell the member, if this candidacy belongs to a member account.
@@ -213,6 +227,9 @@ export async function nominateSelf(
       "Only members with an active SACCO membership can stand for election.",
     );
   }
+  // Same member-level checks, so an ineligible member is told at application time.
+  const eligibility = await checkCandidateEligibility(memberId);
+  if (!eligibility.passed) throw new CandidateIneligibleError(eligibility.failures);
 
   if (
     !(await candidatesRepository.positionBelongsToElection(
@@ -269,4 +286,19 @@ export async function listMyCandidacies(
     election: row.election,
     position: row.position,
   }));
+}
+
+// What the review dialog shows: computed fresh each time (dues and membership
+// can change between applying and review).
+export async function getEligibility(candidateId: string) {
+  const candidate = await prisma.candidate.findUnique({
+    where: { id: candidateId },
+    include: { position: { select: { name: true } } },
+  });
+  if (!candidate) throw new NotFoundError("Candidate");
+  const result = await checkCandidateEligibility(candidate.memberId);
+  return {
+    candidateId: candidate.id, displayName: candidate.displayName, positionName: candidate.position.name,
+    status: candidate.status, ...result,
+  };
 }

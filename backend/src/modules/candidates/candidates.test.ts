@@ -9,43 +9,18 @@ import {
 } from "../../../tests/helpers";
 
 describe("candidates", () => {
-  it("officers review applications: approve; a rejected candidate cannot later be approved", async () => {
+    it("officers review applications: approve; a rejected candidate cannot later be approved", async () => {
     const officer = await createUser("ELECTION_OFFICER");
     const e = await createElection(officer.id);
     const p = await createPosition(e.id);
+    const attestations = ["consent", "no_conviction", "financial_standing", "membership_period"];
 
-    const pending = await createCandidate(
-      e.id,
-      p.id,
-      "PENDING_REVIEW",
-      "Grace Muthoni",
-    );
-    expect(
-      (
-        await api()
-          .post(`/api/v1/candidates/${pending.id}/approve`)
-          .set(bearer(officer))
-          .send({ decision: "APPROVE" })
-      ).body.data.status,
-    ).toBe("APPROVED");
+    const pending = await createCandidate(e.id, p.id, "PENDING_REVIEW", "Grace Muthoni");
+    expect((await api().post(`/api/v1/candidates/${pending.id}/approve`).set(bearer(officer)).send({ decision: "APPROVE", attestations })).body.data.status).toBe("APPROVED");
 
     const other = await createCandidate(e.id, p.id, "PENDING_REVIEW");
-    expect(
-      (
-        await api()
-          .post(`/api/v1/candidates/${other.id}/reject`)
-          .set(bearer(officer))
-          .send({ decision: "REJECT" })
-      ).body.data.status,
-    ).toBe("REJECTED");
-    expect(
-      (
-        await api()
-          .post(`/api/v1/candidates/${other.id}/approve`)
-          .set(bearer(officer))
-          .send({ decision: "APPROVE" })
-      ).status,
-    ).toBe(409);
+    expect((await api().post(`/api/v1/candidates/${other.id}/reject`).set(bearer(officer)).send({ decision: "REJECT" })).body.data.status).toBe("REJECTED");
+    expect((await api().post(`/api/v1/candidates/${other.id}/approve`).set(bearer(officer)).send({ decision: "APPROVE", attestations })).status).toBe(409);
   });
 
   it("officers cannot add or edit candidates directly: every candidate is a member who applied", async () => {
@@ -93,7 +68,7 @@ describe("candidates", () => {
         await api()
           .post(`/api/v1/candidates/${pending.id}/approve`)
           .set(bearer(officer))
-          .send({ decision: "APPROVE" })
+          .send({ decision: "APPROVE", attestations: ["consent", "no_conviction", "financial_standing", "membership_period"] })
       ).status,
     ).toBe(403);
   });

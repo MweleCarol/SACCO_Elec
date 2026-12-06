@@ -66,3 +66,8 @@ export async function listMine(req: Request, res: Response): Promise<void> {
   const candidacies = await candidatesService.listMyCandidacies(req.user!.id);
   sendSuccess(res, candidacies, "Your nominations retrieved.");
 }
+
+export async function eligibility(req: Request, res: Response): Promise<void> {
+  const { id } = res.locals.validated?.params as { id: string };
+  sendSuccess(res, await candidatesService.getEligibility(id), "Eligibility checked.");
+}

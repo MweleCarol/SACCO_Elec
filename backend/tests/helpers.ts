@@ -85,9 +85,11 @@ export async function createPosition(electionId: string, name = `Position ${uniq
 
 export async function createCandidate(
   electionId: string, positionId: string, status: "PENDING_REVIEW" | "APPROVED" | "REJECTED" | "WITHDRAWN" = "APPROVED",
-  displayName = `Candidate ${uniq()}`
+  displayName = `Candidate ${uniq()}`, memberId?: string
 ) {
-  return prisma.candidate.create({ data: { electionId, positionId, displayName, status } });
+  // Applications come from members and are reviewed against the member record.
+  const linked = memberId ?? (status === "PENDING_REVIEW" ? (await createUser("MEMBER")).id : undefined);
+  return prisma.candidate.create({ data: { electionId, positionId, displayName, status, memberId: linked } });
 }
 
 // An election that is ACTIVE and inside its voting window, with two positions

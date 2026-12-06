@@ -35,7 +35,7 @@ describe("self-nomination", () => {
     expect(mine.body.data).toHaveLength(1);
     expect(mine.body.data[0]).toMatchObject({ status: "PENDING_REVIEW", election: { id: election.id }, position: { name: "Chairperson" } });
 
-    const ok = await api().post(`/api/v1/candidates/${res.body.data.id}/approve`).set(bearer(officer)).send({ decision: "APPROVE" });
+    const ok = await api().post(`/api/v1/candidates/${res.body.data.id}/approve`).set(bearer(officer)).send({ decision: "APPROVE", attestations: ["consent", "no_conviction", "financial_standing", "membership_period"] });
     expect(ok.body.data.status).toBe("APPROVED");
     await waitFor(
       () => prisma.notification.count({ where: { userId: member.id, type: "CANDIDATE_STATUS_CHANGED", title: "Your nomination was approved" } }),

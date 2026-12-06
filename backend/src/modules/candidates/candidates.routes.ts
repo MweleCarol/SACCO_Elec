@@ -28,6 +28,10 @@ export const standaloneRouter = Router();
 standaloneRouter.use(authenticate);
 // The logged-in member's own nominations. Declared before the "/:id" routes.
 standaloneRouter.get("/mine", authorize("MEMBER"), controller.listMine);
+standaloneRouter.get(
+  "/:id/eligibility", authorize("ELECTION_OFFICER"),
+  validate({ params: candidateIdParamSchema }), controller.eligibility
+);
 // No officer "edit" route either: a candidate's name comes from their member
 // record and the manifesto is their own words. To change it they withdraw and
 // apply again.

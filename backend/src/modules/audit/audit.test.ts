@@ -79,7 +79,7 @@ describe("audit API", () => {
     const p = await createPosition(e.id);
     const c = await createCandidate(e.id, p.id, "PENDING_REVIEW");
 
-    expect((await api().post(`/api/v1/candidates/${c.id}/approve`).set(bearer(officer)).send({ decision: "APPROVE" })).status).toBe(200);
+    expect((await api().post(`/api/v1/candidates/${c.id}/approve`).set(bearer(officer)).send({ decision: "APPROVE", attestations: ["consent", "no_conviction", "financial_standing", "membership_period"] })).status).toBe(200);
     expect((await api().post(`/api/v1/elections/${e.id}/review-approval`).set(bearer(admin)).send({ decision: "APPROVE" })).status).toBe(200);
     await writeAuditLog({ actorId: officer.id, action: "TEST_EVENT", outcome: "SUCCESS", metadata: { a: undefined, when: new Date(0) } });
 

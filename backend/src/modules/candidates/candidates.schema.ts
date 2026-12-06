@@ -1,10 +1,12 @@
 import { z } from "zod";
-
+import { ATTESTATION_IDS } from "./eligibility";
 
 
 export const candidateDecisionSchema = z.object({
   decision: z.enum(["APPROVE", "REJECT"]),
   comment: z.string().trim().optional(),
+  // For APPROVE: the confirmations the officer gives (ignored for REJECT).
+  attestations: z.array(z.enum(ATTESTATION_IDS)).max(10).default([]),
 });
 
 export type CandidateDecisionInput = z.infer<typeof candidateDecisionSchema>;
