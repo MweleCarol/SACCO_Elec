@@ -1,5 +1,5 @@
 import { api } from "@/services/api/axios";
-import type { ApiSuccess, ApprovalRequest, Candidate, CandidateStatus, Election, ElectionList, ElectionStatus, Position } from "@/types/api";
+import type { ApiSuccess, ApprovalRequest, Candidate, CandidateStatus, Election, ElectionList, ElectionStatus, Position, CandidateEligibility } from "@/types/api";
 
 // Elections, positions and candidates (API_CONTRACT.md section 5).
 // Members automatically get only what they may see; the backend filters.
@@ -57,14 +57,22 @@ export async function deletePosition(positionId: string): Promise<void> {
 
 
 
-// Both routes go to the same handler; the body's decision decides the outcome.
+// APPROVE needs the officer's attestations (the API refuses without them).
 export async function decideCandidate(
   candidateId: string,
   decision: "APPROVE" | "REJECT",
-  comment?: string
+  comment?: string,
+  attestations: string[] = []
 ): Promise<Candidate> {
   const path = decision === "APPROVE" ? "approve" : "reject";
-  const res = await api.post<ApiSuccess<Candidate>>(`/candidates/${candidateId}/${path}`, { decision, comment });
+  const res = await api.post<ApiSuccess<Candidate>>(`/candidates/${candidateId}/${path}`, {
+    decision, comment, ...(decision === "APPROVE" ? { attestations } : {}),
+  });
+  return res.data.data;
+}
+
+export async function getCandidateEligibility(candidateId: string): Promise<CandidateEligibility> {
+  const res = await api.get<ApiSuccess<CandidateEligibility>>(`/candidates/${candidateId}/eligibility`);
   return res.data.data;
 }
 

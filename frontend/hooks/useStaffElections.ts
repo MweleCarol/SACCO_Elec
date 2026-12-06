@@ -89,12 +89,8 @@ export function useElectionActions(electionId: string) {
     }),
 
     decideCandidate: useMutation({
-      mutationFn: (v: {
-        candidateId: string;
-        decision: "APPROVE" | "REJECT";
-        comment?: string;
-      }) =>
-        electionsService.decideCandidate(v.candidateId, v.decision, v.comment),
+      mutationFn: (v: { candidateId: string; decision: "APPROVE" | "REJECT"; comment?: string; attestations?: string[] }) =>
+        electionsService.decideCandidate(v.candidateId, v.decision, v.comment, v.attestations),
       ...opts,
     }),
     submitForReview: useMutation({

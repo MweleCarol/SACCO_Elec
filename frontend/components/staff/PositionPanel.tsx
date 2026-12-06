@@ -9,6 +9,7 @@ import { CandidateAvatar } from "@/components/voter/CandidateAvatar";
 import { ToneBadge } from "@/components/voter/ElectionStatusBadge";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { ReasonDialog } from "@/components/ui/ReasonDialog";
+import { CandidateReviewDialog } from "@/components/staff/CandidateReviewDialog";
 
 const CANDIDATE_STATUS: Record<
   CandidateStatus,
@@ -48,19 +49,8 @@ export function PositionPanel({
   const approvedCount = candidates.filter((c) => c.status === "APPROVED").length;
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [reviewing, setReviewing] = useState<Candidate | null>(null);
 
-  async function approve(c: Candidate) {
-    setError(null);
-    try {
-      await actions.decideCandidate.mutateAsync({
-        candidateId: c.id,
-        decision: "APPROVE",
-      });
-      onDone(`${c.displayName} approved for ${p.name}.`);
-    } catch (err) {
-      setError(getApiErrorMessage(err));
-    }
-  }
 
   return (
     <section
@@ -145,12 +135,11 @@ export function PositionPanel({
               {canManageCandidates && c.status === "PENDING_REVIEW" && (
                 <div className="mt-2 flex flex-wrap gap-2 pl-14">
                   <button
-                    onClick={() => approve(c)}
-                    disabled={actions.decideCandidate.isPending}
+                   onClick={() => setReviewing(c)}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-green-700 px-3 py-1.5 text-sm font-bold text-white hover:bg-green-800 disabled:opacity-50"
                   >
                     <Check className="h-4 w-4" aria-hidden="true" />
-                    Approve<span className="sr-only"> {c.displayName}</span>
+                    Review<span className="sr-only"> {c.displayName}</span>
                   </button>
                   <button
                     onClick={() => setRejecting(c)}
@@ -175,6 +164,27 @@ export function PositionPanel({
             </li>
           ))}
         </ul>
+      )}
+            {reviewing && (
+        <CandidateReviewDialog
+          candidate={reviewing}
+          positionName={p.name}
+          isLoading={actions.decideCandidate.isPending}
+          error={actions.decideCandidate.isError ? getApiErrorMessage(actions.decideCandidate.error) : null}
+          onCancel={() => {
+            actions.decideCandidate.reset();
+            setReviewing(null);
+          }}
+          onApprove={async (attestations) => {
+            try {
+              await actions.decideCandidate.mutateAsync({ candidateId: reviewing.id, decision: "APPROVE", attestations });
+              onDone(`${reviewing.displayName} approved for ${p.name}.`);
+              setReviewing(null);
+            } catch {
+              // the API's reason is shown in the dialog
+            }
+          }}
+        />
       )}
 
       {rejecting && (

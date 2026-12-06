@@ -556,3 +556,23 @@ export interface Features {
   memberAssistantEnabled: boolean;
   staffCopilotEnabled: boolean;
 }
+
+
+// ---------- Candidate eligibility review ----------
+export interface EligibilityCheck {
+  id: string;
+  label: string;
+  status: "passed" | "failed" | "info"; // info never blocks and is never shown as a tick
+  detail: string;
+}
+export interface Attestation { id: string; label: string; source: string }
+export interface CandidateEligibility {
+  candidateId: string;
+  displayName: string;
+  positionName: string;
+  status: CandidateStatus;
+  passed: boolean;
+  failures: string[];
+  checks: EligibilityCheck[];
+  attestations: Attestation[];
+}

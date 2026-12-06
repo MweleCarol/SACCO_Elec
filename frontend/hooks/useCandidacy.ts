@@ -49,3 +49,14 @@ export function useWithdrawCandidacy() {
     },
   });
 }
+// Computed fresh each time the review opens: dues and membership can change
+// between applying and review.
+export function useCandidateEligibility(candidateId: string, enabled = true) {
+  return useQuery({
+    queryKey: ["eligibility", candidateId],
+    queryFn: () => electionsService.getCandidateEligibility(candidateId),
+    enabled,
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
